@@ -1,0 +1,7 @@
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+[[redirects]]
+  from = "/api/market/snapshot"
+  to = "/.netlify/functions/market"
+  status = 200
