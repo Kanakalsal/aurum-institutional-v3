@@ -1,1 +1,1 @@
-{"name":"Aurum Institutional V3","short_name":"Aurum V3","start_url":"./","display":"standalone","background_color":"#101923","theme_color":"#101923","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name": "Aurum V4 Institutional Research", "short_name": "Aurum V4", "start_url": "./", "display": "standalone", "background_color": "#0b111a", "theme_color": "#0b111a", "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png"}], "id": "./", "scope": "./"}
