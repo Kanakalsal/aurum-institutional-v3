@@ -16,7 +16,7 @@ function localHour(t,zone){return +new Intl.DateTimeFormat('en-GB',{timeZone:zon
 export function session(now){const l=localHour(now,'Europe/London'),n=localHour(now,'America/New_York');return l>=8&&l<16&&n>=8&&n<12?'Overlap':n>=8&&n<12?'New York':l>=8&&l<16?'London':'Outside preferred window';}
 // V5: only a trend-aligned, closed AMD sweep + displacement + later retest can qualify.
 // This is a deterministic research rule, not a validated probability model.
-export function analyse(raw,now=Date.now()){
+export function strictAMD(raw,now=Date.now()){
  const c=closed(raw,now);
  for(const tf of Object.keys(TF)){const a=c[tf];if(a.length<56)throw Error('Insufficient '+tf+' history');if(now-closeTime(a.at(-1),tf)>TF[tf]*60000+90000)throw Error('Stale '+tf+' candles');}
  const a=c['15m'],m=c['5m'],one=c['1m'],price=one.at(-1).close,atr15=atr(a),atr5=atr(m),sess=session(now);
@@ -69,9 +69,87 @@ export function analyse(raw,now=Date.now()){
  return {signal:plan?plan.side:'WAIT',candidate:plan?.side??watch?.side??'WAIT',score:best.score,checks:best.checks,bias,session:sess,price,at:closeTime(one.at(-1),'1m'),atr15,atr5,range,plan,opportunities,reason:both?'Conflicting setups — WAIT':plan?'Strict AMD · demo candidate; verify news, spread and risk':!inSession?'Outside preferred weekday window — WAIT':`WAIT — ${best.reason}`,chart:a.slice(-50)};
 }
 export function size(v){const required=['initial','equity','daily','overall','used','other','entry','stop','contract','cost','step','riskPct'];for(const k of required)if(v[k]===''||v[k]==null||!Number.isFinite(Number(v[k]))||Number(v[k])<0)throw Error('Enter valid '+k);const q=Object.fromEntries(required.map(k=>[k,+v[k]]));const {initial,equity,daily,overall,used,other,entry,stop,contract,cost,step,riskPct}=q;const dir=v.side==='BUY'?1:v.side==='SELL'?-1:0;if(!dir||Math.min(initial,equity,entry,stop,contract,step,riskPct)<=0||riskPct>.5||(entry-stop)*dir<=0)throw Error('Check side, stop, contract and risk (maximum 0.5%)');if(!v.newsClear)throw Error('Confirm news and account restrictions first');const d=Math.abs(entry-stop);const budget=Math.max(0,Math.min(equity*riskPct/100,initial*.01-used,daily,overall)-other);const unit=d*contract+cost;const lots=Math.floor((budget/unit+1e-10)/step)*step;if(lots<step||lots*unit>budget+1e-7)throw Error('Insufficient risk budget for minimum lot');return {lots:+lots.toFixed(8),budget,loss:lots*unit,distance:d,targets:[1,2,3].map(r=>+(entry+dir*d*r).toFixed(2))};}
-// No lookahead: only candles closed at decision time; enter next 5m open, stop-first on ambiguity.
-export function backtest(raw,now=Date.now()){
- const c=closed(raw,now),m=c['5m'];let trades=[],skipUntil=0,eligible=0,candidates=0,skipped=0;const seen=new Set();const start=Math.max(55,m.length-350);
- for(let i=start;i<m.length-1;i++){const at=closeTime(m[i],'5m');if(at<skipUntil)continue;let s;try{s=analyse(c,at);eligible++;}catch{continue;}if(!s.plan||seen.has(s.plan.id))continue;seen.add(s.plan.id);candidates++;const p=s.plan,dir=p.side==='BUY'?1:-1,entry=m[i+1].open,d=(entry-p.stop)*dir;if(d<s.atr5*.5||d>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*dir<s.atr5*.05){skipped++;continue;}const tp=entry+dir*2*d;let result=null,j=i+1;for(;j<Math.min(i+25,m.length);j++){const x=m[j];if(dir===1?x.low<=p.stop:x.high>=p.stop){result=-1;break;}if(dir===1?x.high>=tp:x.low<=tp){result=2;break;}}if(result===null){if(j>=m.length)break;j--;result=(m[j].close-entry)*dir/d;}skipUntil=closeTime(m[j],'5m')+1;trades.push({at,side:p.side,r:result});}
- return {eligible,candidates,skipped,trades,net:trades.reduce((s,x)=>s+x.r,0),wins:trades.filter(x=>x.r>0).length};
+// V6 research hypotheses: candle proxies, not institutional order flow.
+export const MODES=['Conservative','Balanced','Aggressive'];
+const check=(name,ok,weight)=>({name,ok:!!ok,weight});
+const extreme=(a,d)=>d===1?hi(a):lo(a), opposite=(a,d)=>d===1?lo(a):hi(a);
+const directional=(x,d)=>(x.close-x.open)*d;
+const gap=(a,i,d)=>d===1?[a[i-2].high,a[i].low]:[a[i].high,a[i-2].low];
+const cross=(x,level,d)=>d===1?x.low<=level:x.high>=level;
+const zoneTouch=(x,l,h)=>x.low<=h&&x.high>=l;
+const dt=x=>Date.parse(x.time);
+const consecutive=(a,tf,n)=>a.slice(-n).every((x,i,z)=>!i||dt(x)-dt(z[i-1])===TF[tf]*60000);
+export function regimeOf(c){const a=c['15m'],b=trend(c['1h']),h=trend(c['4h']),t=trend(a),v=atr(a),base=atr(a.slice(0,-14),28);const volatile=v>base*1.65;const width=hi(a.slice(-12))-lo(a.slice(-12));return {name:volatile?'HIGH VOLATILITY':b&&b===h&&t===b?(b===1?'BULL TREND':'BEAR TREND'):!b&&!h&&width<=v*6?'RANGE':'TRANSITION',dir:b&&b===h&&t===b?b:0,volatile};}
+// A setup can qualify only after a later closed retest. Each detector returns its own anchor and stop.
+export function patterns(c,d){const a=c['15m'],m=c['5m'],x=m.at(-1),v=atr(m),av=atr(a),out={};const n=m.length-1;
+ const reclaim=level=>(x.close-level)*d>=v*.08&&directional(x,d)>=v*.12;
+ const retest=level=>cross(x,level+d*v*.18,d)&&(d===1?x.low>=level-v*.4:x.high<=level+v*.4)&&reclaim(level);
+ const stop=level=>d===1?Math.min(level,x.low):Math.max(level,x.high);
+ const add=(key,anchor,level,ref)=>{if(!out[key])out[key]={anchor,level,ref};};
+ // Momentum/BOS: close beyond preceding six bars, then separate retest.
+ for(let i=n-1;i>=n-6;i--){const b=m[i],level=extreme(m.slice(i-6,i),d);if((b.close-level)*d<v*.12||directional(b,d)<v*.65||m.slice(i+1).some(z=>(z.close-level)*d<0)||!retest(level))continue;add('BOS / momentum retest',b.time,level,stop(level));
+ // Last opposite candle before displacement (order-block proxy), separate zone touch and reclaim.
+ const ob=m.slice(i-4,i).reverse().find(z=>directional(z,d)<0);if(ob&&zoneTouch(x,ob.low,ob.high)&&reclaim(d===1?ob.high:ob.low)&&!m.slice(i+1).some(z=>(z.close-opposite([ob],d))*d<0))add('Order block reclaim',b.time,d===1?ob.high:ob.low,stop(opposite([ob],d)));
+ }
+ // EMA pullback: preceding bars established on trend side; latest candle touches and reclaims EMA20.
+ const e=ema(m.slice(0,-1),20);if(trend(m.slice(0,-1))===d&&m.slice(-5,-1).every(z=>(z.close-e)*d>0)&&retest(e))add('EMA20 pullback',x.time,e,stop(e));
+ // FVG and inverted FVG: three-candle imbalance, later mitigation; avoid gaps already invalidated.
+ for(let i=n-1;i>=n-10;i--){for(const gd of [d,-d]){const [l,h]=gap(m,i,gd);if(h-l<v*.18||directional(m[i-1],gd)<v*.6)continue;const level=d===1?h:l,far=d===1?l:h;
+ if(gd===d&&zoneTouch(x,l,h)&&reclaim(level)&&!m.slice(i+1).some(z=>(z.close-far)*d<0))add('FVG mitigation',m[i].time,level,stop(far));
+ if(gd!==d){const j=m.findIndex((z,k)=>k>i&&k<n&&(z.close-level)*d>v*.12&&directional(z,d)>v*.45);if(j>=0&&zoneTouch(x,l,h)&&reclaim(level)&&!m.slice(j+1).some(z=>(z.close-far)*d<0))add('Inverse FVG / breaker proxy',m[j].time,level,stop(far));}
+ }}
+ // Reversal: earlier 15m sweep with reclaim, then current 5m swing reversal and retest.
+ for(let i=a.length-1;i>=a.length-4;i--){const b=a[i],level=opposite(a.slice(i-12,i),d),wick=opposite([b],d);if((level-wick)*d<av*.12||(b.close-level)*d<av*.05)continue;
+ const after=m.filter(z=>dt(z)>=closeTime(b,'15m'));if(after.length<2||after.some(z=>(opposite([z],d)-wick)*d<=0))continue;
+ const bos=out['BOS / momentum retest'];if(bos&&Date.parse(bos.anchor)>=closeTime(b,'15m')){add('Liquidity sweep / CHoCH proxy',b.time,bos.level,stop(wick));const range=a.slice(i-12,i);if(hi(range)-lo(range)<=av*6)add('Range sweep reversal',b.time,bos.level,stop(wick));}
+ }
+ // Support/resistance: repeated earlier touches of the same 15m range edge then 5m reclaim.
+ const r=a.slice(-17,-1),level=opposite(r,d),touches=r.filter(z=>Math.abs(opposite([z],d)-level)<=av*.25).length;
+ if(touches>=2&&retest(level))add('Support / resistance bounce',a.at(-2).time,level,stop(level));
+ // Fibonacci OTE proxy: prior impulse, retrace into 62–79% band, directional reclaim.
+ const impulse=m.slice(-15,-4),end=extreme(impulse,d),begin=opposite(impulse,d),span=Math.abs(end-begin);const endIndex=impulse.findIndex(z=>extreme([z],d)===end),beginIndex=impulse.findIndex(z=>opposite([z],d)===begin);
+ if(endIndex>beginIndex&&span>=v*3){const z1=end-d*span*.62,z2=end-d*span*.79;if(zoneTouch(x,Math.min(z1,z2),Math.max(z1,z2))&&reclaim(z1))add('Fibonacci OTE pullback',impulse[endIndex].time,z1,stop(begin));}
+ return out;
+}
+const clockParts=(t,zone)=>Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(t).map(p=>[p.type,p.value]));
+const clock=(t,zone)=>{const p=clockParts(t,zone);return {date:`${p.year}-${p.month}-${p.day}`,min:+p.hour*60+ +p.minute};};
+function sessionPatterns(c,d,now,p){const m=c['5m'],x=m.at(-1),v=atr(m),l=clock(now,'Europe/London'),ny=clock(now,'America/New_York');const out={};
+ // London opening range: actual local 08:00–08:30 candles, breakout then retest.
+ if(l.min>=510&&l.min<660){const opening=m.filter(z=>{const q=clock(dt(z),'Europe/London');return q.date===l.date&&q.min>=480&&q.min<510;});const bos=p['BOS / momentum retest'];if(opening.length===6&&consecutive(opening,'5m',6)&&bos){const edge=extreme(opening,d);if(Date.parse(bos.anchor)>=closeTime(opening.at(-1),'5m')&&(x.close-edge)*d>v*.08&&cross(x,edge+d*v*.2,d)&&Math.abs(bos.level-edge)<=v*.5)out['London opening range retest']={...bos,anchor:l.date,level:edge};}}
+ // NY reversal and Silver Bullet-style timing filters are explicitly proxies, not full ICT definitions.
+ if(ny.min>=480&&ny.min<660&&p['Liquidity sweep / CHoCH proxy'])out['New York sweep reversal']={...p['Liquidity sweep / CHoCH proxy']};
+ if(ny.min>=600&&ny.min<660&&p['FVG mitigation']&&p['Liquidity sweep / CHoCH proxy'])out['ICT Silver Bullet-style sweep + FVG']={...p['FVG mitigation']};
+ return out;
+}
+const families={'BOS / momentum retest':'trend','Order block reclaim':'trend','EMA20 pullback':'trend','FVG mitigation':'trend','Inverse FVG / breaker proxy':'reversal','Liquidity sweep / CHoCH proxy':'reversal','Range sweep reversal':'range','Support / resistance bounce':'range','Fibonacci OTE pullback':'trend','London opening range retest':'trend','New York sweep reversal':'reversal','ICT Silver Bullet-style sweep + FVG':'reversal'};
+export function resolve(opportunities){const ready=opportunities.filter(o=>o.plan);const conflict=new Set(ready.map(o=>o.side)).size>1;return {conflict,best:ready[0]??opportunities[0],plan:conflict?null:ready[0]?.plan??null};}
+export function analyse(raw,now=Date.now(),mode='Conservative'){
+ if(!MODES.includes(mode))throw Error('Unknown research mode');const base=strictAMD(raw,now),c=closed(raw,now),m=c['5m'],x=m.at(-1),v=base.atr5,av=base.atr15,regime=regimeOf(c),sess=base.session;
+ const aligned=(tf,d)=>trend(c[tf])===d&&trend(c[tf].slice(0,-1))===d;
+ const global=consecutive(m,'5m',16)&&consecutive(c['15m'],'15m',17)&&consecutive(c['1m'],'1m',3)&&new Date(now).getUTCDay()>0&&new Date(now).getUTCDay()<6&&sess!=='Outside preferred window'&&!regime.volatile;
+ const opportunities=base.opportunities.map(o=>{const checks=o.checks.map(z=>z.name==='Session and continuous data'?{...z,name:'Session / data / volatility gate',ok:z.ok&&global}:z);return {...o,checks,score:checks.reduce((n,z)=>n+(z.ok?z.weight:0),0),plan:global?o.plan:null,reason:global?o.reason:'Global volatility, session or continuity gate'};});
+ for(const d of [1,-1]){const side=d===1?'BUY':'SELL',p=patterns(c,d),all={...p,...sessionPatterns(c,d,now,p)};
+ for(const [name,family] of Object.entries(families)){const setup=all[name],higher=aligned('4h',d)&&aligned('1h',d)&&aligned('15m',d),noOpp=![base.bias['4h'],base.bias['1h']].includes(-d),lowTrend=aligned('15m',d)&&aligned('5m',d);
+ const context=family==='trend'?(mode==='Conservative'?higher:mode==='Balanced'?noOpp&&aligned('1h',d)&&lowTrend:noOpp&&lowTrend):family==='range'?regime.name==='RANGE'&&mode!=='Conservative':mode!=='Conservative'&&noOpp&&lowTrend&&(mode==='Aggressive'||aligned('1h',d));
+ const stop=setup?(d===1?Math.floor((setup.ref-Math.max(.1,v*.2))*100)/100:Math.ceil((setup.ref+Math.max(.1,v*.2))*100)/100):NaN,dist=(base.price-stop)*d;
+ const fresh=!!setup&&now-closeTime(x,'5m')<=330000&&Math.abs(base.price-x.close)<=v*(mode==='Aggressive'?.35:.25)&&(base.price-setup.level)*d>=0;
+ const checks=[check('Regime / mode alignment',context,30),check('Closed pattern and retest',setup,35),check('Fresh non-chasing entry',fresh,15),check('Structural stop within volatility limits',dist>=v*.5&&dist<=av*3,10),check('Session / data / volatility gate',global,10)];const score=checks.reduce((s,z)=>s+(z.ok?z.weight:0),0),ready=checks.every(z=>z.ok);
+ const plan=ready?{side,entry:base.price,stop,targets:[1,2,3].map(r=>+(base.price+d*dist*r).toFixed(2)),id:`v6:${name}:${setup.anchor}:${side}`,strategy:name,level:setup.level,confirmationAt:closeTime(x,'5m')}:null;
+ opportunities.push({name,side,score,checks,plan,developing:!!setup&&context,reason:ready?'Technical rules met; demo only':checks.filter(z=>!z.ok).map(z=>z.name).join('; ')});
+ }}
+ opportunities.sort((a,b)=>Number(!!b.plan)-Number(!!a.plan)||b.score-a.score||a.name.localeCompare(b.name));const {best,plan,conflict}=resolve(opportunities);
+ return {...base,signal:plan?.side??'WAIT',candidate:plan?.side??(conflict?'WAIT':opportunities.find(o=>o.developing)?.side??'WAIT'),plan,score:best.score,checks:best.checks,opportunities,observed:c['1m'],regime:regime.name,mode,reason:conflict?'Opposing qualified strategies — WAIT':plan?`${plan.strategy} · demo candidate; verify news, spread and risk`:`WAIT — ${best.reason}`};
+}
+// Persistent device-side candidate lock: a prior setup is tracked until stop/2R/expiry, then 15m cooldown.
+// No inference of actual account trades; missed data is not a valid reason to unlock early.
+export function guard(s,state,now=Date.now()){
+ let lock=state&&typeof state==='object'&&['BUY','SELL'].includes(state.side)&&Number.isFinite(state.until)&&Number.isFinite(state.stop)&&Number.isFinite(state.target)?{...state}:null;
+ const block=reason=>({snapshot:{...s,signal:'WAIT',plan:null,reason},lock});
+ if(lock){if(now>=lock.until){lock=null;}else{if(!lock.cooldown){const observed=(s.observed??[]).filter(x=>closeTime(x,'1m')>lock.at&&dt(x)>=lock.at);const d=lock.side==='BUY'?1:-1;const hit=observed.find(x=>d===1?x.low<=lock.stop||x.high>=lock.target:x.high>=lock.stop||x.low<=lock.target);if(hit){lock.cooldown=true;lock.until=Math.max(now+900000,closeTime(hit,'1m')+900000);}}if(lock.cooldown)return block('WAIT — 15-minute cooldown after observed stop/target');if(s.plan?.id===lock.id&&s.at===lock.snapshotAt&&s.plan.entry===lock.entry)return {snapshot:s,lock};return block(`WAIT — ${lock.side} candidate tracked until stop, 2R or expiry`);}}
+ if(s.plan){const p=s.plan;lock={id:p.id,side:p.side,stop:p.stop,target:p.targets[1],at:now,snapshotAt:s.at,entry:p.entry,until:now+2*3600000,cooldown:false};}return {snapshot:s,lock};
+}
+export function backtest(raw,now=Date.now(),mode='Conservative',cost=.3){
+ if(!Number.isFinite(cost)||cost<0)throw Error('Invalid round-trip cost');const c=closed(raw,now),m=c['5m'];let trades=[],skipUntil=0,eligible=0,candidates=0,skipped=0;const seen=new Set();let unresolved=0;
+ for(let i=Math.max(55,m.length-350);i<m.length-1;i++){const at=closeTime(m[i],'5m');if(at<skipUntil)continue;let s;try{s=analyse(c,at,mode);eligible++;}catch{continue;}if(!s.plan||seen.has(s.plan.id))continue;const p=s.plan;seen.add(p.id);candidates++;const d=p.side==='BUY'?1:-1,entry=m[i+1].open,risk=(entry-p.stop)*d;if(dt(m[i+1])!==at||risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){skipped++;continue;}const tp=entry+d*risk*2;let r=null,j=i+1;for(;j<Math.min(i+25,m.length);j++){const x=m[j];if(j>i+1&&dt(x)!==closeTime(m[j-1],'5m'))break;if((x.open-p.stop)*d<=0){r=(x.open-entry)*d/risk;break;}if(d===1?x.low<=p.stop:x.high>=p.stop){r=-1;break;}if(d===1?x.high>=tp:x.low<=tp){r=2;break;}}if(r===null){if(j<i+25){unresolved++;break;}j--;r=(m[j].close-entry)*d/risk;}skipUntil=closeTime(m[j],'5m')+900000;trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});}
+ let net=0,peak=0,drawdown=0,gain=0,loss=0;const byStrategy={};for(const t of trades){net+=t.r;peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);gain+=Math.max(0,t.r);loss+=Math.max(0,-t.r);const z=byStrategy[t.strategy]??={n:0,net:0,wins:0};z.n++;z.net+=t.r;z.wins+=Number(t.r>0);}return {eligible,candidates,skipped,unresolved,trades,net,wins:trades.filter(x=>x.r>0).length,drawdown,profitFactor:loss?gain/loss:null,byStrategy};
 }
