@@ -153,3 +153,17 @@ export function backtest(raw,now=Date.now(),mode='Conservative',cost=.3){
  for(let i=Math.max(55,m.length-350);i<m.length-1;i++){const at=closeTime(m[i],'5m');if(at<skipUntil)continue;let s;try{s=analyse(c,at,mode);eligible++;}catch{continue;}if(!s.plan||seen.has(s.plan.id))continue;const p=s.plan;seen.add(p.id);candidates++;const d=p.side==='BUY'?1:-1,entry=m[i+1].open,risk=(entry-p.stop)*d;if(dt(m[i+1])!==at||risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){skipped++;continue;}const tp=entry+d*risk*2;let r=null,j=i+1;for(;j<Math.min(i+25,m.length);j++){const x=m[j];if(j>i+1&&dt(x)!==closeTime(m[j-1],'5m'))break;if((x.open-p.stop)*d<=0){r=(x.open-entry)*d/risk;break;}if(d===1?x.low<=p.stop:x.high>=p.stop){r=-1;break;}if(d===1?x.high>=tp:x.low<=tp){r=2;break;}}if(r===null){if(j<i+25){unresolved++;break;}j--;r=(m[j].close-entry)*d/risk;}skipUntil=closeTime(m[j],'5m')+900000;trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});}
  let net=0,peak=0,drawdown=0,gain=0,loss=0;const byStrategy={};for(const t of trades){net+=t.r;peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);gain+=Math.max(0,t.r);loss+=Math.max(0,-t.r);const z=byStrategy[t.strategy]??={n:0,net:0,wins:0};z.n++;z.net+=t.r;z.wins+=Number(t.r>0);}return {eligible,candidates,skipped,unresolved,trades,net,wins:trades.filter(x=>x.r>0).length,drawdown,profitFactor:loss?gain/loss:null,byStrategy};
 }
+
+// V6.1: align automatic refresh with candle boundaries, allowing a short provider delay.
+export function nextScanDelay(now,minutes=5){
+ if(![1,5].includes(minutes)||!Number.isFinite(now))throw Error('Invalid scan schedule');
+ const period=minutes*60000,offset=15000;
+ return (Math.floor((now-offset)/period)+1)*period+offset-now;
+}
+export function displayStatus(s){
+ if(s.plan&&['BUY','SELL'].includes(s.signal))return s.signal;
+ if(s.reason?.includes('candidate tracked'))return 'TRACKING';
+ if(s.reason?.includes('cooldown'))return 'COOLDOWN';
+ if(s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
+ return 'WAIT';
+}
