@@ -1,12 +1,12 @@
+import {cleanRows,checkRecent} from './quality.mjs?v=62';
 export const TF={'1m':1,'5m':5,'15m':15,'1h':60,'4h':240};
 const hi=a=>Math.max(...a.map(x=>x.high)),lo=a=>Math.min(...a.map(x=>x.low)),mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
 export const closeTime=(x,tf)=>Date.parse(x.time)+TF[tf]*60000;
 export function closed(raw,now=Date.now()){
- const out={};for(const tf of Object.keys(TF)){
-  const rows=raw?.[tf]; if(!Array.isArray(rows))throw Error('Missing '+tf+' data');
-  const a=rows.filter(x=>Number.isFinite(Date.parse(x.time))&&closeTime(x,tf)<=now).sort((a,b)=>Date.parse(a.time)-Date.parse(b.time));
-  out[tf]=a.filter((x,i)=>!i||x.time!==a[i-1].time);
-  if(out[tf].some(x=>![x.open,x.high,x.low,x.close].every(v=>Number.isFinite(v)&&v>0)||x.high<Math.max(x.open,x.close,x.low)||x.low>Math.min(x.open,x.close)))throw Error('Invalid '+tf+' OHLC');
+ const out={};for(const [tf,minutes] of Object.entries(TF)){
+ // Historical replay supplies future history; only inspect candles completed at this decision.
+ const rows=raw?.[tf];if(!Array.isArray(rows))throw Error('Missing '+tf+' data');
+ out[tf]=cleanRows(rows.filter(x=>!Number.isFinite(Date.parse(x?.time))||Date.parse(x.time)<=now),tf,minutes,now).rows;
  }return out;
 }
 export function ema(a,p){let v=a[0].close;for(const x of a.slice(1))v=x.close*2/(p+1)+v*(1-2/(p+1));return v;}
@@ -18,7 +18,7 @@ export function session(now){const l=localHour(now,'Europe/London'),n=localHour(
 // This is a deterministic research rule, not a validated probability model.
 export function strictAMD(raw,now=Date.now()){
  const c=closed(raw,now);
- for(const tf of Object.keys(TF)){const a=c[tf];if(a.length<56)throw Error('Insufficient '+tf+' history');if(now-closeTime(a.at(-1),tf)>TF[tf]*60000+90000)throw Error('Stale '+tf+' candles');}
+ for(const tf of Object.keys(TF)){const a=c[tf];if(a.length<56)throw Error('Insufficient '+tf+' history after quality filtering');checkRecent(a,tf);if(now-closeTime(a.at(-1),tf)>TF[tf]*60000+90000)throw Error('Stale '+tf+' candles');}
  const a=c['15m'],m=c['5m'],one=c['1m'],price=one.at(-1).close,atr15=atr(a),atr5=atr(m),sess=session(now);
  if(!(atr15>0&&atr5>0))throw Error('Invalid volatility');
  const bias=Object.fromEntries(Object.keys(TF).map(tf=>[tf,trend(c[tf])]));
