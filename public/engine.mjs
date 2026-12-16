@@ -1,4 +1,4 @@
-import {cleanRows,checkRecent} from './quality.mjs?v=62';
+import {cleanRows,checkRecent} from './quality.mjs?v=80';
 export const TF={'1m':1,'5m':5,'15m':15,'1h':60,'4h':240};
 const hi=a=>Math.max(...a.map(x=>x.high)),lo=a=>Math.min(...a.map(x=>x.low)),mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
 export const closeTime=(x,tf)=>Date.parse(x.time)+TF[tf]*60000;
@@ -166,4 +166,12 @@ export function displayStatus(s){
  if(s.reason?.includes('cooldown'))return 'COOLDOWN';
  if(s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
  return 'WAIT';
+}
+export function checkQuote(plan,decision,quote){
+ if(!plan||!Number.isFinite(quote)||quote<=0)return {ok:false,reason:'Enter a valid current MT5 executable quote.'};
+ const d=plan.side==='BUY'?1:-1,drift=Math.abs(quote-plan.entry),maxDrift=decision.atr5*.25,risk=(quote-plan.stop)*d;
+ if(!Number.isFinite(maxDrift)||!Number.isFinite(decision.atr15))return {ok:false,reason:'Volatility data unavailable.'};
+ if(drift>maxDrift)return {ok:false,reason:'Quote moved beyond allowed entry drift; do not chase this candidate.',drift,maxDrift};
+ if(risk<decision.atr5*.5||risk>decision.atr15*3||(!Number.isNaN(Number(plan.level))&&plan.level!=null&&(quote-plan.level)*d<0))return {ok:false,reason:'Quote no longer meets structural stop or level rules.',drift,maxDrift};
+ return {ok:true,reason:'Manual quote fits the demo candidate’s technical entry bounds. Not verified against MT5.',drift,maxDrift,risk,targets:[1,2,3].map(r=>+(quote+d*r*risk).toFixed(2))};
 }

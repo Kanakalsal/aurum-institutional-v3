@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cleanRows,weeklyOpen,checkRecent} from '../public/quality.mjs';
+import {size,guard,closed} from '../public/engine.mjs';
+const t=s=>Date.parse(s),c=(time,open=100)=>({time,open,high:open+2,low:open-1,close:open+1});
+test('weekly closure follows NY DST and excludes Saturday',()=>{assert.equal(weeklyOpen(t('2026-12-12T12:00:00Z')),false);assert.equal(weeklyOpen(t('2026-12-13T22:59:00Z')),false);assert.equal(weeklyOpen(t('2026-12-13T23:00:00Z')),true);assert.equal(weeklyOpen(t('2026-07-12T22:00:00Z')),true);assert.equal(weeklyOpen(t('2026-12-11T22:00:00Z')),false);});
+test('filters unfinished and weekend rows, deduplicates equivalent timestamps',()=>{const x=c('2026-12-14T09:10:00Z');const q=cleanRows([x,{...x,time:'2026-12-14T09:10:00.000Z'},c('2026-12-12T09:10:00Z'),c('2026-12-14T09:12:00Z')],'1m',1,t('2026-12-14T09:12:30Z'));assert.equal(q.rows.length,1);assert.deepEqual([q.weekend,q.unfinished,q.duplicates],[1,1,1]);});
+test('rejects conflicting duplicate and malformed OHLC',()=>{const time='2026-12-14T09:10:00Z';assert.throws(()=>cleanRows([c(time),c(time,101)],'1m',1,t('2026-12-14T09:12:00Z')),/Conflicting duplicate/);assert.throws(()=>cleanRows([{...c(time),high:1}],'1m',1,t('2026-12-14T09:12:00Z')),/Invalid/);});
+test('rejects repeated recent minute opens',()=>{assert.throws(()=>checkRecent(Array.from({length:12},()=>c('2026-12-14T09:10:00Z')),'1m'),/Suspicious/);});
+test('risk cap and lot budget retained',()=>{const v={initial:10000,equity:10000,daily:500,overall:1000,used:0,other:0,entry:3700,stop:3695,contract:100,cost:10,step:.01,riskPct:.5,side:'BUY',newsClear:true};const s=size(v);assert.equal(s.lots,.09);assert.ok(s.loss<=50);assert.throws(()=>size({...v,riskPct:1}),/maximum 0.5/);});
+test('candidate guard blocks new opposing candidate',()=>{const now=t('2026-12-14T09:12:00Z');const p={id:'a',side:'BUY',entry:100,stop:95,targets:[105,110,115]};const s={signal:'BUY',plan:p,at:now,observed:[]};const g=guard(s,null,now);assert.equal(g.snapshot.signal,'BUY');const r=guard({...s,signal:'SELL',plan:{...p,id:'b',side:'SELL'}},g.lock,now+60000);assert.equal(r.snapshot.signal,'WAIT');assert.equal(r.snapshot.plan,null);});
+import {checkQuote} from '../public/engine.mjs';
+test('manual broker quote check rejects chasing and invalid structural stop',()=>{const p={side:'BUY',entry:100,stop:97,level:99},s={atr5:4,atr15:10};assert.equal(checkQuote(p,s,100.5).ok,true);assert.equal(checkQuote(p,s,102).ok,false);assert.equal(checkQuote(p,s,0).ok,false);assert.equal(checkQuote({...p,stop:101},s,100).ok,false);});

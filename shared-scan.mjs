@@ -1,0 +1,87 @@
+// Durable scan lease, shared candidate lock, bounded retry and forward paper ledger.
+import {analyse,guard,session,displayStatus} from './public/engine.mjs';
+import {reconcile} from './public/feed.mjs';
+import {openPaper,updatePaper,paperStats} from './paper.mjs';
+export const KEY='scan-state-v8', PAUSE_KEY='scan-pause-v8', MODE='Conservative', LEASE=45000;
+export const bucket=t=>Math.floor((t-120000)/300000);
+export const eligible=t=>{const d=new Date(t).getUTCDay();return d>0&&d<6&&session(t)!=='Outside preferred window';};
+const opts=x=>x?{onlyIfMatch:x.etag}:{onlyIfNew:true}, meta=s=>s.getWithMetadata(KEY,{type:'json'}),trim=(a,n)=>a.slice(-n);
+const retryAt=slot=>slot*300000+180000;
+const response=(state,now,pause=0)=>{
+ const paused=pause>now;
+ const decision=paused&&state.decision?{...state.decision,signal:'WAIT',plan:null,candidate:'WAIT',reason:'PAUSED — manual news / safety hold'}:state.decision??null;
+ return {version:8,mode:MODE,at:state.finishedAt??state.startedAt,stage:state.stage,background:state.background??false,
+ status:paused?'PAUSED — manual news / safety hold':state.status,decision,snapshot:state.snapshotReady?state.snapshot??null:null,audit:state.audit??null,problems:state.problems??[],
+ events:state.events??[],candidates:state.candidates??[],paper:state.paper??[],paperStats:paperStats(state.paper??[]),pauseUntil:pause||0,
+ stats:state.stats??{attempts:0,requests:0,full:0,incremental:0,retries:0},attempt:state.attempt??1,
+ nextAt:state.retryable&&state.attempt===1?retryAt(state.slot):(state.slot+1)*300000+120000,expired:!!decision&&now-decision.at>150000};
+};
+export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,evaluate=analyse,auditFeed=reconcile,getPause=async()=>0}){
+ const start=clock(),slot=bucket(start);let base,claim;
+ const respond=async state=>response(state,clock(),await getPause());
+ for(let i=0;i<4;i++){
+  base=await meta(s);const old=base?.data;
+  if(old?.slot===slot&&old.stage==='claimed')return respond(old);
+  if(old?.slot===slot&&old.stage==='done'&&!(old.retryable&&old.attempt===1&&start>=retryAt(slot)))return respond(old);
+  if(old?.stage==='running'&&old.leaseUntil>start)return respond({...old,decision:null,snapshotReady:false,audit:null,status:'Scan already in progress — refresh shortly'});
+  // A failed lease may retry once in the same slot, never more than two attempts.
+  if(old?.slot===slot&&old.stage==='running'&&old.attempt>=2)return respond({...old,stage:'done',snapshotReady:false,status:'SCAN ERROR — interrupted second attempt; wait for next window'});
+  const attempt=old?.slot===slot?(old.attempt??0)+1:1;
+  const state={slot,stage:'running',attempt,startedAt:start,leaseUntil:start+LEASE,background:old?.background??false,lock:old?.lock??null,
+   snapshot:old?.snapshot??null,snapshotReady:false,events:old?.events??[],candidates:old?.candidates??[],paper:old?.paper??[],
+   stats:{...(old?.stats??{attempts:0,requests:0,full:0,incremental:0,retries:0})},status:'Checking market feed'};
+  const w=await s.setJSON(KEY,state,opts(base));
+  if(w.modified){claim={data:state,etag:w.etag};break;}
+ }
+ if(!claim)throw Error('Shared scan busy; retry shortly');
+ let state=claim.data,sub=null,delivery=null;
+ state.stats.attempts++;if(state.attempt>1)state.stats.retries++;
+ try{
+  sub=await getSubscription();state.background=!!sub;
+  const snap=await snapshot(state.snapshot), now=clock(),q=auditFeed(snap.candles,now);
+  state.stats.requests+=snap.requests??0;if(snap.mode==='FULL VERIFY')state.stats.full++;else if(snap.mode==='INCREMENTAL')state.stats.incremental++;
+  state.snapshot={...snap,candles:q.candles,needsFull:!!snap.needsFull||Object.values(q.audit).some(a=>a.recentMismatch>0)};
+  state.snapshotReady=true;state.audit=q.audit;state.problems=q.problems;
+  // Track only real closed minute bars; do not settle outcomes on conflicting data.
+  if(!Object.values(q.audit).some(a=>a.recentMismatch>0)&&Array.isArray(q.candles['1m']))state.paper=updatePaper(state.paper,q.candles['1m'],now);
+  if(q.problems.length){
+   state.status='DATA HOLD — '+q.problems.join('; ');
+   state.retryable=q.problems.every(x=>/latest closed candle missing/.test(x));
+  }else if(await getPause()>now){
+   state.status='PAUSED — manual news / safety hold';
+  }else{
+   const result=evaluate(q.candles,now,MODE),g=guard(result,state.lock,now);
+   let decision=g.snapshot;
+   if(decision.plan&&state.candidates.some(x=>x.id===decision.plan.id))decision={...decision,signal:'WAIT',plan:null,reason:'WAIT — this setup was already recorded'};
+   else state.lock=g.lock;
+   const {observed,...compact}=decision;state.decision=compact;
+   state.status=displayStatus(compact)+' · '+compact.reason;
+   if(compact.plan){
+    const p=compact.plan;delivery={id:p.id,at:now,side:p.side,strategy:p.strategy,entry:p.entry,stop:p.stop,targets:p.targets,delivery:sub?'claimed':'foreground only'};
+    state.candidates=trim([...state.candidates,delivery],1000);
+    state.paper=trim([...state.paper,openPaper(p,compact,now)],1000);
+   }
+  }
+ }catch(e){
+  const message=e instanceof Error?e.message:'Unknown failure';
+  state.status='SCAN ERROR — '+message;state.decision=null;state.snapshotReady=false;
+  state.retryable=/network connection failed|request timed out|provider server error/i.test(message)&&!/credit|authentication|permission|plan restriction/i.test(message);
+ }
+ state.finishedAt=clock();state.events=trim([...state.events,{at:state.finishedAt,status:state.status,score:state.decision?.score??null,source:state.background?'shared / push':'foreground',attempt:state.attempt,fetch:state.snapshotReady?state.snapshot.mode:null,requests:state.snapshotReady?state.snapshot.requests:null}],288);
+ state.stage=delivery&&sub?'claimed':'done';
+ const committed=await s.setJSON(KEY,state,{onlyIfMatch:claim.etag});
+ if(!committed.modified)throw Error('Scan lease superseded; no alert sent');
+ if(state.stage==='claimed'){
+  let message='not sent — subscription changed';
+  try{
+   const active=await getSubscription();
+   if(await getPause()>clock())message='not sent — manual safety hold';
+   else if(active&&active.endpoint===sub.endpoint&&clock()-state.decision.at<=150000){
+    await send(active,{title:'SNOWRAIN · '+delivery.side+' demo candidate',body:delivery.strategy+' · '+delivery.entry.toFixed(2)+' · verify in app; not an order',tag:delivery.id});message='push service accepted';
+   }else if(active&&active.endpoint===sub.endpoint)message='not sent — expired';
+  }catch{message='push failed / delivery unconfirmed';}
+  state.candidates=state.candidates.map(c=>c.id===delivery.id?{...c,delivery:message}:c);state.stage='done';
+  await s.setJSON(KEY,state,{onlyIfMatch:committed.etag});
+ }
+ return respond(state);
+}

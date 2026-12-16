@@ -1,0 +1,37 @@
+// Live-paced historical research: not a forecast. No historical feed-arrival or bid/ask data;
+// the delay setting is a sensitivity assumption applied to all timeframe closes.
+import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=80';
+import {reconcile} from './feed.mjs?v=80';
+const ms=60000,dt=x=>Date.parse(x.time);
+export function replay(raw,now,mode,cost=.3,delay=0){
+ if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');
+ const c=closed(raw,now),minute=c['1m'],m=c['5m'],seen=new Set(),trades=[],reason={outside:0,unavailable:0,hold:0,noSetup:0,skipped:0,locked:0};
+ let candidates=0,eligible=0,unresolved=0,skipUntil=0;
+ const lookup=new Map(minute.map((x,i)=>[dt(x),i]));
+ for(const bar of m.slice(-350)){
+  const at=closeTime(bar,'5m')+125000;if(at>now)break;
+  if(at<skipUntil){reason.locked++;continue;}
+  const day=new Date(at).getUTCDay();if(day===0||day===6||session(at)==='Outside preferred window'){reason.outside++;continue;}
+  // Need the observation and sufficient minute history actually present.
+  if(!minute.length||at<dt(minute[0])+56*ms||at>closeTime(minute.at(-1),'1m')+150000){reason.unavailable++;continue;}
+  const available=Object.fromEntries(Object.keys(TF).map(k=>[k,c[k].filter(x=>closeTime(x,k)<=at-delay*1000)]));
+  let s;try{const q=reconcile(available,at);if(q.problems.length){reason.hold++;continue;}s=analyse(q.candles,at,mode);eligible++;}catch{reason.hold++;continue;}
+  if(!s.plan||seen.has(s.plan.id)){reason.noSetup++;continue;}
+  const p=s.plan,d=p.side==='BUY'?1:-1;seen.add(p.id);candidates++;
+  const idx=lookup.get(Math.ceil(at/ms)*ms);if(idx===undefined){reason.skipped++;continue;}
+  const entry=minute[idx].open,risk=(entry-p.stop)*d;
+  if(risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){reason.skipped++;skipUntil=at+15*ms;continue;}
+  const tp=entry+d*risk*2;let r=null,j=idx;
+  for(;j<Math.min(idx+120,minute.length);j++){
+   const x=minute[j];if(j>idx&&dt(x)!==closeTime(minute[j-1],'1m'))break;
+   if((x.open-p.stop)*d<=0){r=(x.open-entry)*d/risk;break;}
+   if(d===1?x.low<=p.stop:x.high>=p.stop){r=-1;break;}
+   if(d===1?x.high>=tp:x.low<=tp){r=2;break;}
+  }
+  if(r===null){if(j<idx+120){unresolved++;break;}j--;r=(minute[j].close-entry)*d/risk;}
+  skipUntil=closeTime(minute[j],'1m')+15*ms;trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});
+ }
+ let net=0,peak=0,drawdown=0,gain=0,loss=0;
+ for(const t of trades){net+=t.r;peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);if(t.r>=0)gain+=t.r;else loss-=t.r;}
+ return {mode,delay,cost,eligible,candidates,completed:trades.length,wins:trades.filter(t=>t.r>0).length,net,drawdown,profitFactor:loss?gain/loss:null,unresolved,reason,trades};
+}
