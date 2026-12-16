@@ -1,0 +1,33 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {runShared,bucket,KEY} from '../shared-scan.mjs';
+class Store {
+ constructor(){this.items=new Map();this.rev=0;this.failAt=null;}
+ async getWithMetadata(k){const x=this.items.get(k);return x?structuredClone(x):null;}
+ async setJSON(k,data,condition={}){const old=this.items.get(k);if(this.failAt===this.rev+1){this.failAt=null;return {modified:false};}if(condition.onlyIfNew&&old||condition.onlyIfMatch&&old?.etag!==condition.onlyIfMatch)return {modified:false};const etag=String(++this.rev);this.items.set(k,{data:structuredClone(data),etag});return {modified:true,etag};}
+}
+const t=Date.parse('2026-12-16T08:57:05Z');
+const mockDecision=(now,side='SELL',id='id-1')=>({signal:side,score:100,at:now-65000,reason:'candidate',opportunities:[],observed:[],plan:{id,side,strategy:'demo',entry:3650,stop:side==='SELL'?3655:3645,targets:side==='SELL'?[3645,3640,3635]:[3655,3660,3665]}});
+function deps(now=t){return {clock:()=>now,snapshot:async()=>({candles:{}}),auditFeed:()=>({candles:{},audit:{},problems:[]}),evaluate:(_c,at)=>mockDecision(at),getSubscription:async()=>({endpoint:'test'}),send:async()=>{}};}
+test('five-minute window waits two minutes after close',()=>{assert.notEqual(bucket(t),bucket(t-10000));assert.equal(bucket(t),bucket(t+60000));});
+test('two clients obtain a single provider scan and single push',async()=>{const s=new Store();let calls=0,sends=0,release;const wait=new Promise(r=>release=r);const d={...deps(),snapshot:async()=>{calls++;await wait;return {candles:{}};},send:async()=>{sends++;}};const p=runShared(s,d);while(!calls)await new Promise(r=>setImmediate(r));const second=await runShared(s,d);assert.equal(second.stage,'running');release();const first=await p;assert.equal(first.candidates.length,1);assert.equal(first.candidates[0].delivery,'push service accepted');await runShared(s,d);assert.equal(calls,1);assert.equal(sends,1);});
+test('data hold persists diagnostics and never evaluates or sends',async()=>{const s=new Store();const j=await runShared(s,{...deps(),auditFeed:()=>({candles:{},audit:{'5m':{missing:1}},problems:['5m missing']}),evaluate:()=>assert.fail('evaluated stale data'),send:async()=>assert.fail('sent stale data')});assert.match(j.status,/DATA HOLD/);assert.equal(j.decision,null);assert.equal(j.audit['5m'].missing,1);});
+test('push failure retained and never retried in same slot',async()=>{const s=new Store();let n=0;const d={...deps(),send:async()=>{n++;throw Error('mock failure');}};const j=await runShared(s,d);assert.match(j.candidates[0].delivery,/failed/);await runShared(s,d);assert.equal(n,1);});
+test('shared candidate lock blocks opposing plan in next slot',async()=>{const s=new Store();await runShared(s,deps());let n=0;const j=await runShared(s,{...deps(t+300000),evaluate:(_c,a)=>mockDecision(a,'BUY','id-2'),send:async()=>{n++;}});assert.equal(j.decision.signal,'WAIT');assert.match(j.decision.reason,/tracked/);assert.equal(n,0);assert.equal(j.candidates.length,1);});
+test('no push when durable decision commit fails',async()=>{const s=new Store();s.failAt=2;let sends=0;await assert.rejects(runShared(s,{...deps(),send:async()=>{sends++;}}),/lease superseded/);assert.equal(sends,0);});
+test('foreground-only decision is shared without a push',async()=>{const s=new Store();const j=await runShared(s,{...deps(),getSubscription:async()=>null,send:async()=>assert.fail('unexpected push')});assert.equal(j.background,false);assert.equal(j.candidates[0].delivery,'foreground only');});
+test('old or disabled subscription is not sent',async()=>{const s=new Store();let n=0;const j=await runShared(s,{...deps(),getSubscription:async()=>++n===1?{endpoint:'old'}:null,send:async()=>assert.fail('unexpected push')});assert.match(j.candidates[0].delivery,/subscription changed/);});
+test('bounded recovery allows one additional data-lag attempt after +3m',async()=>{
+ const s=new Store();let time=t,count=0;const d={...deps(),clock:()=>time,snapshot:async()=>{count++;return{candles:{}};},auditFeed:()=>({candles:{},audit:{},problems:['5m latest closed candle missing']})};
+ const a=await runShared(s,d);assert.equal(a.attempt,1);assert.equal(count,1);
+ await runShared(s,d);assert.equal(count,1);
+ time+=60000;const b=await runShared(s,d);assert.equal(b.attempt,2);assert.equal(count,2);
+ await runShared(s,d);assert.equal(count,2);
+});
+test('manual shared pause blocks candidates, including cached plans',async()=>{
+ const s=new Store();let until=t+180000;const d={...deps(),getPause:async()=>until,evaluate:()=>assert.fail('evaluated during pause')};const j=await runShared(s,d);assert.match(j.status,/PAUSED/);assert.equal(j.candidates.length,0);
+ const s2=new Store();until=0;const d2={...deps(),getPause:async()=>until};await runShared(s2,d2);until=t+180000;const j2=await runShared(s2,d2);assert.equal(j2.decision.plan,null);assert.equal(j2.decision.signal,'WAIT');
+});
+test('provider credit errors are never retried in same window',async()=>{
+ const s=new Store();let time=t,count=0;const d={...deps(),clock:()=>time,snapshot:async()=>{count++;throw Error('API rate or credit limit');}};
+ await runShared(s,d);time+=60000;await runShared(s,d);assert.equal(count,1);
+});
