@@ -38,3 +38,44 @@ export function sessionLevels(rows,now){
  const current=groups.get(today)??[],prior=[...groups.keys()].filter(d=>d<today).sort().at(-1);
  return {today,priorDate:prior??null,prior:range((groups.get(prior)??[]).map(x=>x.x)),asia:range(current.filter(x=>x.min<480).map(x=>x.x)),london:range(current.filter(x=>x.min>=480&&x.min<960).map(x=>x.x)),day:range(current.map(x=>x.x))};
 }
+
+// Three closed, contiguous candles. Only zones still unfilled/partly filled are shown.
+// A gap in history resets the zone set (the intervening fills are unknown).
+const barMs={'1m':60000,'5m':300000,'15m':900000,'1h':3600000,'4h':14400000};
+function validBar(c){return c&&[c.open,c.high,c.low,c.close].every(Number.isFinite)&&c.high>=Math.max(c.open,c.close,c.low)&&c.low<=Math.min(c.open,c.close,c.high)&&Number.isFinite(Date.parse(c.time));}
+export function contiguousTail(rows,tf){
+ if(!Array.isArray(rows)||!barMs[tf])return [];
+ let start=rows.length;
+ for(let i=rows.length-1;i>=0;i--){
+  if(!validBar(rows[i])||(i<rows.length-1&&Date.parse(rows[i+1].time)-Date.parse(rows[i].time)!==barMs[tf]))break;
+  start=i;
+ }
+ return rows.slice(start);
+}
+export function fairValueGaps(rows,tf){
+ const tail=contiguousTail(rows,tf),offset=rows.length-tail.length;
+ let zones=[];
+ for(let i=0;i<tail.length;i++){
+  const c=tail[i];
+  zones=zones.map(z=>{
+   const remaining=z.side==='BULL'?Math.min(z.remainingHigh,c.low):Math.max(z.remainingLow,c.high);
+   return z.side==='BULL'?{...z,remainingHigh:remaining}:{...z,remainingLow:remaining};
+  }).filter(z=>z.remainingHigh-z.remainingLow>1e-8);
+  if(i<2)continue;
+  const a=tail[i-2];let side,low,high;
+  if(c.low>a.high+1e-8){side='BULL';low=a.high;high=c.low;}
+  else if(c.high<a.low-1e-8){side='BEAR';low=c.high;high=a.low;}
+  else continue;
+  zones.push({side,low,high,remainingLow:low,remainingHigh:high,index:offset+i,time:c.time});
+ }
+ return zones.map(z=>({...z,fill:Math.max(0,Math.min(1,1-(z.remainingHigh-z.remainingLow)/(z.high-z.low)))}));
+}
+// OHLC-only candle pressure: directional body divided by total candle range.
+// No volume, trades, order book, bid/ask or delta is inferred.
+export function candlePressure(rows,tf,lookback=20){
+ const a=contiguousTail(rows,tf).slice(-lookback);
+ if(a.length<5)return {count:a.length,net:0,up:0,down:0,flat:a.length,label:'INSUFFICIENT'};
+ const net=a.reduce((s,c)=>s+(c.high>c.low?(c.close-c.open)/(c.high-c.low):0),0)/a.length;
+ const up=a.filter(c=>c.close>c.open).length,down=a.filter(c=>c.close<c.open).length;
+ return {count:a.length,net,up,down,flat:a.length-up-down,label:net>.15?'BUYING PRESSURE':net<-.15?'SELLING PRESSURE':'MIXED PRESSURE'};
+}
