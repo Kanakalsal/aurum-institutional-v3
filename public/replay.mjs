@@ -1,7 +1,7 @@
 // Live-paced historical research: not a forecast. No historical feed-arrival or bid/ask data;
 // the delay setting is a sensitivity assumption applied to all timeframe closes.
-import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=80';
-import {reconcile} from './feed.mjs?v=80';
+import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=81';
+import {reconcile} from './feed.mjs?v=81';
 const ms=60000,dt=x=>Date.parse(x.time);
 export function replay(raw,now,mode,cost=.3,delay=0){
  if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');

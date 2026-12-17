@@ -1,7 +1,8 @@
-import {structure,sessionLevels} from './structure.mjs?v=80';
-import {replay} from './replay.mjs?v=80';
-import {size,displayStatus,checkQuote} from './engine.mjs?v=80';
-const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,retryTimer=null,riskResult=null,lastServer=null;
+import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=81';
+import {replay} from './replay.mjs?v=81';
+import {size,displayStatus,checkQuote,session} from './engine.mjs?v=81';
+import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock.mjs?v=81';
+const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
 const mode=$('mode');mode.value=get('aurum-v6-mode','Conservative');if(!['Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Conservative';mode.onchange=()=>{put('aurum-v6-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let signalLog=[];
@@ -9,15 +10,21 @@ function showSignals(){ $('signalLog').textContent=signalLog.length?signalLog.sl
 Entry ${fmt(x.entry)} | SL ${fmt(x.stop)} | TP2 ${fmt(x.targets[1])}
 ${x.delivery}`).join('\n\n'):'No recorded server demo candidates yet.';}showSignals();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>reg=r).catch(()=>{});
-function clearMarket(message){current=null;$('price').textContent='—';$('stamp').textContent='No current market data';$('signal').textContent='WAIT';$('signal').className='pill';$('marketnote').textContent=message;$('chart').replaceChildren();renderStructure();if(raw)$('structureStatus').textContent='Unvalidated for signals · '+$('structureStatus').textContent;$('bias').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('checks').replaceChildren();$('opportunities').replaceChildren();$('details').textContent='No validated snapshot.';$('plan').textContent='';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';$('test').disabled=!raw;}
-const tfSelect=$('chartTf');
+function clearMarket(message){current=null;expiredDecision=null;$('price').textContent='—';$('stamp').textContent='No current market data';$('signal').textContent='WAIT';$('signal').className='pill';$('marketnote').textContent=message;$('chart').replaceChildren();renderStructure();if(raw)$('structureStatus').textContent='Unvalidated for signals · '+$('structureStatus').textContent;$('bias').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('checks').replaceChildren();$('opportunities').replaceChildren();$('details').textContent='No validated snapshot.';$('plan').textContent='';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';$('test').disabled=!raw;}
+const tfSelect=$('chartTf');const fvgToggle=$('showFvg');fvgToggle.checked=get('snowrain-v81-fvg',true)!==false;fvgToggle.onchange=()=>{put('snowrain-v81-fvg',fvgToggle.checked);renderStructure();};
 function renderLevels(){const rows=raw?.["15m"];if(!rows?.length){$("sessionLevels").textContent="Refresh market to see observed session ranges.";return;}const q=sessionLevels(rows,Date.now());const target=$("sessionLevels");target.replaceChildren();for(const [name,r] of [["Prev. available day "+(q.priorDate??""),q.prior],["Asia 00:00–08:00 UK",q.asia],["London 08:00–16:00 UK",q.london],["Today observed",q.day]]){const e=document.createElement("div"),a=document.createElement("strong"),b=document.createElement("span");e.className="level-row";a.textContent=name;b.textContent=r?fmt(r.low)+" – "+fmt(r.high)+" ("+r.count+" bars)":"—";e.append(a,b);target.append(e);}}
 function renderStructure(){
  renderLevels();
  const tf=tfSelect.value||'15m',full=raw?.[tf],svg=$('chart');svg.replaceChildren();
- if(!full?.length){$('structureStatus').textContent='Refresh market to see confirmed swings.';$('structureEvents').textContent='No structure events.';return;}
+ if(!full?.length){$('fvgList').textContent='Awaiting closed candles.';$('pressureResult').textContent='Awaiting closed candles.';$('pressureFill').style.width='0';$('structureStatus').textContent='Refresh market to see confirmed swings.';$('structureEvents').textContent='No structure events.';return;}
  const data=full.slice(-80),start=full.length-data.length,st=structure(full),max=Math.max(...data.map(x=>x.high)),min=Math.min(...data.map(x=>x.low)),span=max-min||1,y=v=>22+146*(max-v)/span,x=i=>5+i*278/Math.max(1,data.length-1);
  const add=(tag,attrs,label)=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);if(label)n.textContent=label;svg.append(n);return n;};
+ const zones=fairValueGaps(full,tf).filter(z=>z.index>=start).slice(-5);
+ if(fvgToggle.checked)for(const z of zones){const xx=x(z.index-start),top=y(z.remainingHigh),bot=y(z.remainingLow),col=z.side==='BULL'?'#51d6a0':'#ff858b';add('rect',{x:xx,y:top,width:Math.max(3,289-xx),height:Math.max(1,bot-top),fill:col,'fill-opacity':.14,stroke:col,'stroke-opacity':.55,'stroke-width':.5});}
+ const gapTarget=$('fvgList');gapTarget.replaceChildren();
+ if(!zones.length)gapTarget.textContent='No active gaps in the displayed candle window.';
+ for(const z of [...zones].reverse()){const e=document.createElement('div'),a=document.createElement('strong'),b=document.createElement('span');e.className='level-row';a.className=z.side==='BULL'?'buy':'sell';a.textContent=(z.side==='BULL'?'Bullish':'Bearish')+' FVG';b.textContent=fmt(z.remainingLow)+' – '+fmt(z.remainingHigh)+' · '+Math.round(z.fill*100)+'% filled';e.append(a,b);gapTarget.append(e);}
+ const pressure=candlePressure(full,tf);$('pressureResult').textContent=pressure.label+' · '+pressure.up+' up / '+pressure.down+' down / '+pressure.flat+' flat · '+pressure.count+' candles';const fill=$('pressureFill');fill.style.width=(Math.abs(pressure.net)*50)+'%';fill.style.left=(pressure.net<0?50+pressure.net*50:50)+'%';fill.style.background=pressure.net<0?'#ff8d99':'#63ddb0';
  for(let i=0;i<4;i++){const yy=22+146*i/3;add('line',{x1:0,x2:289,y1:yy,y2:yy,stroke:'#2A3B4B','stroke-dasharray':'3 4'});add('text',{x:293,y:yy+3,fill:'#aab6c6','font-size':8},fmt(max-span*i/3));}
  data.forEach((c,i)=>{const co=c.close>=c.open?'#51d6a0':'#ff858b',xx=x(i);add('line',{x1:xx,x2:xx,y1:y(c.high),y2:y(c.low),stroke:co,'stroke-width':.9});add('rect',{x:xx-1.3,y:Math.min(y(c.close),y(c.open)),width:2.6,height:Math.max(1,Math.abs(y(c.close)-y(c.open))),fill:co});});
  for(const p of [st.high,st.low])if(p&&p.price>=min&&p.price<=max){add('line',{x1:0,x2:289,y1:y(p.price),y2:y(p.price),stroke:'#dab772','stroke-dasharray':'4 3','stroke-opacity':.65});}
@@ -25,13 +32,26 @@ function renderStructure(){
  for(const p of labels){const xx=x(p.index-start),yy=y(p.price),col=p.label==='HH'||p.label==='HL'?'#7bedb7':p.label==='LH'||p.label==='LL'?'#ff9f9f':'#e4c47f';add('circle',{cx:xx,cy:yy,r:2.3,fill:col});add('text',{x:Math.max(9,Math.min(272,xx)),y:p.type==='H'?Math.max(10,yy-5):Math.min(185,yy+11),fill:col,'font-size':9,'text-anchor':'middle','font-weight':700,stroke:'#0b111a','stroke-width':2,'paint-order':'stroke'},p.label);}
  for(const e of st.events.filter(e=>e.index>=start).slice(-6)){const c=data[e.index-start];if(c)add('circle',{cx:x(e.index-start),cy:y(c.close),r:2.6,fill:e.kind==='SWEEP'?'#eac77c':'#9dbdff',stroke:'#111a25','stroke-width':1});}
  add('text',{x:5,y:199,fill:'#a6b5c6','font-size':9},tf+' · closed candles · confirmed swings');
- $('structureStatus').textContent=st.bias+' · last confirmed H '+(st.high?fmt(st.high.price)+' ('+st.high.label+')':'—')+' · L '+(st.low?fmt(st.low.price)+' ('+st.low.label+')':'—');
+ $('structureStatus').textContent=(expiredDecision?'Historical · ':!current?'Unvalidated · ':'')+st.bias+' · last confirmed H '+(st.high?fmt(st.high.price)+' ('+st.high.label+')':'—')+' · L '+(st.low?fmt(st.low.price)+' ('+st.low.label+')':'—');
  $('structureEvents').textContent=st.events.slice(-5).reverse().map(e=>date(Date.parse(e.time))+' · '+(e.kind==='SWEEP'?'Sweep '+(e.levelType==='H'?'high':'low'):e.kind+(e.dir===1?' ↑':' ↓'))+' · '+fmt(e.price)).join('\n')||'No confirmed break or sweep in available history.';
 }
 tfSelect.onchange=renderStructure;
-function render(s){current=s;$('price').textContent=fmt(s.price);$('stamp').textContent='Last 1m close · '+new Date(s.at).toLocaleString();$('signal').textContent=displayStatus(s);$('signal').className='pill '+s.signal.toLowerCase();$('marketnote').textContent=(s.plan?'':`${s.opportunities.filter(o=>o.plan).length} of ${s.opportunities.length} directional setups passed · `)+s.reason+' · '+s.regime+' · '+s.mode+' · '+s.session+' · Twelve Data candle close, not a broker quote';renderStructure();$('bias').replaceChildren();for(const [tf,b] of Object.entries(s.bias)){const box=document.createElement('div');box.className='metric';box.textContent=tf;const el=document.createElement('b');el.textContent=b===1?'BULL':b===-1?'BEAR':'FLAT';el.className=b===1?'buy':b===-1?'sell':'';box.append(el);$('bias').append(box)}$('score').textContent=s.score+' / 100';$('meter').value=s.score;$('checks').replaceChildren();for(const c of s.checks){const row=document.createElement('div');row.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=c.name;b.textContent=(c.ok?'✓ ':'— ')+(c.ok?c.weight:0)+'/'+c.weight;b.className=c.ok?'buy':'';row.append(a,b);$('checks').append(row)}$('opportunities').replaceChildren();for(const o of s.opportunities){const r=document.createElement('div');r.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=o.name+' · '+o.side+' — '+(o.plan?'TECHNICAL PASS':o.developing?'WATCH':'WAIT')+' · '+o.reason;b.textContent=o.score+'/100';b.className=o.plan&&s.plan?(o.side==='BUY'?'buy':'sell'):'';r.append(a,b);$('opportunities').append(r)}$('details').textContent=`Directional bias (not a signal): ${s.bias['4h']===s.bias['1h']&&s.bias['1h']!==0?(s.bias['1h']===1?'BULLISH':'BEARISH'):'MIXED'}\n15m range ${fmt(s.range.low)} – ${fmt(s.range.high)}\nATR 15m ${fmt(s.atr15)} · 5m ${fmt(s.atr5)}\nRegime: ${s.regime} · ${s.mode}\nTop setup: ${s.opportunities[0].name} · ${s.opportunities[0].side}\nWatch direction: ${s.candidate} (not an entry signal)`;$('plan').textContent=s.plan?`${s.plan.side} demo candidate · Entry ${fmt(s.plan.entry)} · SL ${fmt(s.plan.stop)} · TP1/2/3 ${s.plan.targets.map(fmt).join(' / ')}`:'';$('usePlan').disabled=!s.plan;$('brokerQuote').disabled=!s.plan;$('brokerQuote').value='';$('quoteResult').textContent=s.plan?'Enter current MT5 '+(s.plan.side==='BUY'?'ask':'bid')+' quote to check entry bounds.':'No fresh demo candidate.';$('test').disabled=false;}
+function render(s){current=s;expiredDecision=null;$('price').textContent=fmt(s.price);$('stamp').textContent='Last 1m close · '+new Date(s.at).toLocaleString();$('signal').textContent=displayStatus(s);$('signal').className='pill '+s.signal.toLowerCase();$('marketnote').textContent=(s.plan?'':`${s.opportunities.filter(o=>o.plan).length} of ${s.opportunities.length} directional setups passed · `)+s.reason+' · '+s.regime+' · '+s.mode+' · '+s.session+' · Twelve Data candle close, not a broker quote';renderStructure();$('bias').replaceChildren();for(const [tf,b] of Object.entries(s.bias)){const box=document.createElement('div');box.className='metric';box.textContent=tf;const el=document.createElement('b');el.textContent=b===1?'BULL':b===-1?'BEAR':'FLAT';el.className=b===1?'buy':b===-1?'sell':'';box.append(el);$('bias').append(box)}$('score').textContent=s.score+' / 100';$('meter').value=s.score;$('checks').replaceChildren();for(const c of s.checks){const row=document.createElement('div');row.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=c.name;b.textContent=(c.ok?'✓ ':'— ')+(c.ok?c.weight:0)+'/'+c.weight;b.className=c.ok?'buy':'';row.append(a,b);$('checks').append(row)}$('opportunities').replaceChildren();for(const o of s.opportunities){const r=document.createElement('div');r.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=o.name+' · '+o.side+' — '+(o.plan?'TECHNICAL PASS':o.developing?'WATCH':'WAIT')+' · '+o.reason;b.textContent=o.score+'/100';b.className=o.plan&&s.plan?(o.side==='BUY'?'buy':'sell'):'';r.append(a,b);$('opportunities').append(r)}$('details').textContent=`Directional bias (not a signal): ${s.bias['4h']===s.bias['1h']&&s.bias['1h']!==0?(s.bias['1h']===1?'BULLISH':'BEARISH'):'MIXED'}\n15m range ${fmt(s.range.low)} – ${fmt(s.range.high)}\nATR 15m ${fmt(s.atr15)} · 5m ${fmt(s.atr5)}\nRegime: ${s.regime} · ${s.mode}\nTop setup: ${s.opportunities[0].name} · ${s.opportunities[0].side}\nWatch direction: ${s.candidate} (not an entry signal)`;$('plan').textContent=s.plan?`${s.plan.side} demo candidate · Entry ${fmt(s.plan.entry)} · SL ${fmt(s.plan.stop)} · TP1/2/3 ${s.plan.targets.map(fmt).join(' / ')}`:'';$('usePlan').disabled=!s.plan;$('brokerQuote').disabled=!s.plan;$('brokerQuote').value='';$('quoteResult').textContent=s.plan?'Enter current MT5 '+(s.plan.side==='BUY'?'ask':'bid')+' quote to check entry bounds.':'No fresh demo candidate.';$('test').disabled=false;}
 async function notify(title,body,tag='aurum-test'){if(!reg||!('Notification' in window)||Notification.permission!=='granted')return;try{await reg.showNotification(title,{body,tag,icon:'icon.png'});}catch(e){$('notifyStatus').textContent='Notification failed: '+e.message;}}
-const credentials=()=> $('token').value.trim()||$('pushToken').value.trim();
+let remembered=get('snowrain-v81-remembered',false)===true;
+const rememberDevice=$('rememberDevice');rememberDevice.checked=remembered;
+const credentials=()=> $('token').value.trim()||(remembered?'':$('pushToken').value.trim());
+const canAuthenticate=()=>!!credentials()||remembered;
+const authHeaders=(extra={})=>({...extra,...(credentials()?{'x-aurum-token':credentials()}:{}),...(rememberDevice.checked&&credentials()?{'x-snowrain-remember':'1'}:{})});
+function paintLogin(){ rememberDevice.disabled=busy;$('forgetLogin').disabled=busy||!remembered;$('loginStatus').textContent=remembered?'Saved session · expires within 7 days':authBlocked?'Sign in again':lastFetchAt?'Signed in for this visit':'Not signed in';}
+async function forgetLogin(){
+ if(busy){rememberDevice.checked=remembered;return;}busy=true;clearTimeout(timer);timer=null;pollAt=null;paintClock();
+ try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:{'x-snowrain-forget':'1'},cache:'no-store'});if(!r.ok)throw Error('Could not clear saved login');remembered=false;phoneError=null;put('snowrain-v81-remembered',false);rememberDevice.checked=false;$('token').value='';$('pushToken').value='';authBlocked=false;lastFetchAt=null;lastServer=null;raw=null;clearMarket('Saved session cleared. Enter your private password to reconnect.');$('signal').textContent='CONNECT';clearTimeout(timer);pollAt=null;paintClock();}
+ catch(e){rememberDevice.checked=remembered;phoneError=e.message;}
+ finally{busy=false;paintClock();scheduleScan(!!phoneError);}
+}
+$('forgetLogin').onclick=forgetLogin;rememberDevice.onchange=()=>{if(!rememberDevice.checked&&remembered)void forgetLogin();};
+
 const date=t=>t==null?'—':new Date(t).toLocaleString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function renderDiagnostics(j){
  lastServer=j;signalLog=j.candidates??[];showSignals();
@@ -41,47 +61,97 @@ function renderDiagnostics(j){
  const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}`;
  $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
- $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server + phone':'Foreground only';
+ $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
+ $('lastScheduled').textContent=date((j.events??[]).filter(x=>x.source==='scheduled').at(-1)?.at);
  $('lastScan').textContent=date(j.at);$('nextScan').textContent=date(j.nextAt);
- $('scanHistory').textContent=(j.events??[]).slice(-24).reverse().map(x=>date(x.at)+' · '+x.status+(x.score===null?'':' · '+x.score+'/100')).join('\n')||'No server scans recorded.';
+ $('scanHistory').textContent=(j.events??[]).slice(-24).reverse().map(x=>date(x.at)+' · '+(x.source==='scheduled'?'SERVER':x.source==='app'?'APP':'LEGACY')+' · '+x.status+(x.score===null?'':' · '+x.score+'/100')).join('\n')||'No server scans recorded.';
  const target=$('freshness');target.replaceChildren();
  for(const [tf,q] of Object.entries(j.audit??{})){const row=document.createElement('div');row.className='fresh-row';const a=document.createElement('strong'),b=document.createElement('span'),c=document.createElement('span');a.textContent=tf;b.textContent=date(q.actual)+' / '+date(q.expected);c.className=(q.missing||q.recentMismatch?'warning':'buy');c.textContent=q.recentMismatch?'Mismatch':q.missing?'Lag '+q.missing:q.derived?'Rebuilt '+q.derived:'OK';row.append(a,b,c);target.append(row);}
  if(!target.children.length)target.textContent='Awaiting audited market data.';
  $('qualityNote').textContent=(j.problems??[]).join(' · ')||'Checked provider and contiguous lower-timeframe candles where available.';
 }
-async function refresh(){
- if(busy)return;
- if(!credentials()){ $('marketnote').textContent='Enter your private access or push password, then refresh.';return; }
- busy=true;$('refresh').disabled=true;$('marketnote').textContent='Checking shared scanner…';
- try{
-  const r=await fetch('/api/market/snapshot',{cache:'no-store',headers:{'x-aurum-token':credentials()},signal:AbortSignal.timeout(35000)}),j=await r.json();
-  if(!r.ok)throw Error(j.error||'Server error');if(j.version!==8)throw Error('Netlify backend is not SNOWRAIN V8. Deploy all upgrade files.');
-  raw=j.snapshot?.candles??null;renderDiagnostics(j);clearTimeout(retryTimer);if(scanning&&j.nextAt>Date.now()&&j.nextAt-Date.now()<120000)retryTimer=setTimeout(()=>{if(scanning&&!document.hidden)refresh();},Math.max(1000,j.nextAt-Date.now()+5000));
-  if(j.stage==='running'){clearMarket(j.status);if(scanning&&!document.hidden)setTimeout(refresh,7000);return;}
-  const s=j.decision;
-  if(!s){clearMarket(j.status);$('signal').textContent=j.status.startsWith('DATA')?'DATA HOLD':j.status.startsWith('PAUSED')?'PAUSED':'WAIT';return;}
-  render(s);if(j.status.startsWith('PAUSED')){$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;}$('marketnote').textContent=j.status+' · '+s.regime+' · '+s.session+' · server Conservative mode';
-  if(j.expired||Date.now()-s.at>150000){expireMarket();return;}
-  if(s.plan&&!j.background&&s.plan.id!==get('snowrain-v8-last-alert','')){if(put('snowrain-v8-last-alert',s.plan.id))await notify('SNOWRAIN · '+s.signal,`Demo candidate ${fmt(s.price)}. Verify news and risk in app.`,s.plan.id);}
- }catch(e){raw=null;clearMarket('WAIT — '+e.message);}finally{busy=false;$('refresh').disabled=false;}
-}
+// One foreground timer, one in-flight request. Resume on app wake or connection recovery.
 let scanning=get('snowrain-v8-scanning',get('aurum-v7-scanning',false))===true;
 function paintScanner(){ $('auto').textContent='Scanner '+(scanning?'ON':'OFF');$('auto').classList.toggle('active',scanning);$('auto').setAttribute('aria-pressed',String(scanning));}
-function scheduleScan(){clearTimeout(timer);timer=null;if(!scanning)return;const now=Date.now(),offset=125000,period=300000;timer=setTimeout(()=>{if(!document.hidden&&credentials())refresh();scheduleScan();},Math.max(100,(Math.floor((now-offset)/period)+1)*period+offset-now));}
+function paintClock(){
+ const now=Date.now(),nextAt=lastServer?.nextAt??nextWindow(now),at=current?.at??expiredDecision?.at;
+ $('countdown').textContent=countdown(now,nextAt);
+ $('dataAge').textContent=Number.isFinite(at)?Math.max(0,Math.floor((now-at)/60000))+'m '+String(Math.max(0,Math.floor((now-at)/1000))%60).padStart(2,'0')+'s':'—';
+ const w=session(now),weekday=new Date(now).getUTCDay();
+ $('sessionStatus').textContent=weekday===0||weekday===6?'Weekend · no new demo entries':w==='Outside preferred window'?'Outside preferred signal window · background scan may be idle':w+' session · new demo candidates permitted by other checks';
+ paintLogin();
+ $('phoneStatus').textContent=busy?'Checking…':!canAuthenticate()?'Password required':authBlocked?'Access rejected':phoneError?'Retry pending / unavailable':lastFetchAt?'Last retrieved '+date(lastFetchAt):'Ready';
+}
+function expireMarket(){
+ if(current){expiredDecision={at:current.at,hadCandidate:!!current.plan};current=null;}
+ if(!expiredDecision)return;
+ const now=Date.now(),nextAt=lastServer?.nextAt;
+ const state=waitingState(now,nextAt,expiredDecision.hadCandidate);
+ if(expiredDecision.shown===state)return;expiredDecision.shown=state;
+ $('signal').textContent=state;$('signal').className='pill';
+ $('marketnote').textContent=(state==='SCAN DELAY'?'Expected scan window overdue. No current decision. Check Health.':state==='EXPIRED'?'Previous candidate expired. No current entry.': 'Between scheduled scans · previous analysis only.')+' Next window '+date(nextAt)+'.';
+ $('plan').textContent='';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';
+ $('opportunities').replaceChildren();$('checks').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('details').textContent='Previous analysis expired. Await next validated scan.';
+ // Keep the chart visibly historical, never present a stale price as a quote.
+ if(!$('structureStatus').textContent.startsWith('Historical'))$('structureStatus').textContent='Historical · '+$('structureStatus').textContent;
+ const stamp='Last 1m close · '+new Date(expiredDecision.at).toLocaleString()+' · historical';
+ $('stamp').textContent=stamp;
+}
+function scheduleScan(failed=false){
+ clearTimeout(timer);timer=null;pollAt=null;
+ if(!scanning||!canAuthenticate()||authBlocked||document.hidden)return;
+ const now=Date.now();
+ pollAt=nextPoll(now,failed?null:lastServer?.nextAt,lastServer?.stage,failed);
+ timer=setTimeout(()=>{if(scanning&&!document.hidden&&canAuthenticate()&&!authBlocked)void refresh();},Math.max(100,pollAt-now));
+}
+async function refresh(){
+ if(busy)return;
+ if(!canAuthenticate()){ $('marketnote').textContent='Enter your private access or push password, then refresh.';paintClock();return; }
+ clearTimeout(timer);timer=null;pollAt=null;
+ if(current&&isExpired(current.at,Date.now()))expireMarket();
+ busy=true;fetchingToken=credentials();$('refresh').disabled=true;$('marketnote').textContent='Checking shared scanner…';paintClock();
+ let failed=false;
+ try{
+  const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
+  if(r.status===401||r.status===403){authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
+  if(!r.ok)throw Error(j.error||'Server error');
+  if(j.version!==8||j.revision!=='8.1')throw Error('Deploy all SNOWRAIN V8.1 files, including the Netlify backend.');
+  phoneError=null;authBlocked=false;lastFetchAt=Date.now();
+  if(j.sessionRemembered){remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
+  raw=j.snapshot?.candles??null;renderDiagnostics(j);
+  if(j.stage==='running'){clearMarket(j.status);$('signal').textContent='SCANNING';return;}
+  const s=j.decision;
+  if(!s){clearMarket(j.status);$('signal').textContent=j.status.startsWith('DATA')?'DATA HOLD':j.status.startsWith('PAUSED')?'PAUSED':j.status.includes('ERROR')?'SCAN ERROR':'WAIT';return;}
+  render(s);
+  if(j.status.startsWith('PAUSED')){$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}
+  $('marketnote').textContent=j.status+' · '+s.regime+' · '+s.session+' · server Conservative mode';
+  if(j.status.startsWith('PAUSED')){current=null;return;}
+  if(j.expired||isExpired(s.at,Date.now())){expireMarket();return;}
+  if(s.plan&&!j.background&&s.plan.id!==get('snowrain-v8-last-alert','')){if(put('snowrain-v8-last-alert',s.plan.id))await notify('SNOWRAIN · '+s.signal,'Demo candidate '+fmt(s.price)+'. Verify news and risk in app.',s.plan.id);}
+ }catch(e){failed=true;phoneError=e.message;raw=null;clearMarket('CONNECTION — '+e.message);$('signal').textContent=authBlocked?'ACCESS':'CONNECTION';}
+ finally{const changed=credentials()&&credentials()!==fetchingToken;busy=false;fetchingToken=null;$('refresh').disabled=false;if(changed)authBlocked=false;paintClock();if(changed&&scanning&&!document.hidden)void refresh();else scheduleScan(failed);}
+}
 $('refresh').onclick=refresh;
-$('auto').onclick=()=>{scanning=!scanning;put('snowrain-v8-scanning',scanning);paintScanner();if(scanning&&credentials()){refresh();scheduleScan();}else {clearTimeout(timer);clearTimeout(retryTimer);}};
-paintScanner();scheduleScan();
-$('token').addEventListener('change',()=>{if(scanning&&credentials())refresh();});
-function expireMarket(){current=null;$('signal').textContent='STALE';$('signal').className='pill';$('marketnote').textContent='Snapshot expired — not a new WAIT decision. Refresh for current analysis; previous candidates remain in the demo log.';$('plan').textContent='';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='Expired — refresh first.';$('opportunities').replaceChildren();$('checks').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('details').textContent='Refresh for current strategy checks.';}
-// Expire displayed candidates even when no scan is scheduled.
-setInterval(()=>{if(current&&Date.now()-current.at>150000)expireMarket();},15000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(current&&Date.now()-current.at>150000)expireMarket();if(scanning&&credentials()){refresh();scheduleScan();}}});
+$('auto').onclick=()=>{scanning=!scanning;put('snowrain-v8-scanning',scanning);paintScanner();if(scanning&&canAuthenticate()){authBlocked=false;void refresh();}else {clearTimeout(timer);pollAt=null;paintClock();}};
+function credentialChanged(){authBlocked=false;if(scanning&&canAuthenticate()&&!document.hidden)void refresh();else paintClock();}
+$('token').addEventListener('change',credentialChanged);
+$('pushToken').addEventListener('change',credentialChanged);
+function wake(){if(document.hidden)return;if(current&&isExpired(current.at,Date.now()))expireMarket();paintClock();if(scanning&&canAuthenticate()&&!authBlocked&&!busy&&(!lastFetchAt||Date.now()-lastFetchAt>10000))void refresh();}
+document.addEventListener('visibilitychange',wake);
+window.addEventListener?.('focus',wake);
+window.addEventListener?.('online',wake);
+paintScanner();paintClock();if(scanning&&remembered&&!document.hidden)void refresh();else scheduleScan();
+setInterval(()=>{
+ if(current&&isExpired(current.at,Date.now())||expiredDecision)expireMarket();
+ paintClock();
+ if(scanning&&!document.hidden&&canAuthenticate()&&!authBlocked&&!busy&&Number.isFinite(pollAt)&&Date.now()>pollAt+2000)void refresh();
+},1000);
 const fields=['initial','equity','daily','overall','used','other','riskPct','side','entry','stop','contract','cost','step'];const defaults=get('aurum-v4-prefs',{});for(const k of ['initial','contract','cost','step','riskPct'])if(defaults[k]!=null)$(k).value=defaults[k];
 for(const side of ['BUY','SELL'])$('manual'+side).onclick=()=>{$('side').value=side;$('entry').value='';$('stop').value='';$('newsClear').checked=false;invalidateRisk();$('risk').scrollIntoView({behavior:'smooth'});};
 function invalidateRisk(){riskResult=null;$('result').textContent='Inputs changed — calculate again.';}
 for(const k of [...fields,'newsClear'])$(k).addEventListener('input',invalidateRisk);
-$('brokerQuote').addEventListener('input',()=>{if(!current?.plan||Date.now()-current.at>150000){$('quoteResult').textContent='Candidate expired.';return;}const q=checkQuote(current.plan,current,Number($('brokerQuote').value));$('quoteResult').textContent=q.reason+(q.ok?' · drift '+fmt(q.drift)+' / max '+fmt(q.maxDrift):'');});
-$('usePlan').onclick=()=>{if(!current?.plan||Date.now()-current.at>150000){expireMarket();return;}const p=current.plan,quote=Number($('brokerQuote').value),q=checkQuote(p,current,quote);$('quoteResult').textContent=q.reason;if(!q.ok)return;$('entry').value=quote;$('stop').value=p.stop;$('side').value=p.side;$('newsClear').checked=false;invalidateRisk();$('risk').scrollIntoView({behavior:'smooth'});};
+$('brokerQuote').addEventListener('input',()=>{if(!current?.plan||isExpired(current.at,Date.now())){$('quoteResult').textContent='Candidate expired.';return;}const q=checkQuote(current.plan,current,Number($('brokerQuote').value));$('quoteResult').textContent=q.reason+(q.ok?' · drift '+fmt(q.drift)+' / max '+fmt(q.maxDrift):'');});
+$('usePlan').onclick=()=>{if(!current?.plan||isExpired(current.at,Date.now())){expireMarket();return;}const p=current.plan,quote=Number($('brokerQuote').value),q=checkQuote(p,current,quote);$('quoteResult').textContent=q.reason;if(!q.ok)return;$('entry').value=quote;$('stop').value=p.stop;$('side').value=p.side;$('newsClear').checked=false;invalidateRisk();$('risk').scrollIntoView({behavior:'smooth'});};
 $('calc').onclick=()=>{try{const values=Object.fromEntries(fields.map(k=>[k,$(k).value]));const s=size({...values,newsClear:$('newsClear').checked});riskResult=s;$('result').textContent=`Lot size: ${s.lots}\nStop distance: ${fmt(s.distance)} USD/oz\nEstimated loss at SL: ${money(s.loss)}\nMaximum budget: ${money(s.budget)}\nTP1 (1R): ${fmt(s.targets[0])}\nTP2 (2R): ${fmt(s.targets[1])}\nTP3 (3R): ${fmt(s.targets[2])}\nTargets exclude costs. Slippage can increase losses.`;put('aurum-v4-prefs',Object.fromEntries(['initial','contract','cost','step','riskPct'].map(k=>[k,values[k]])));}catch(e){riskResult=null;$('result').textContent='BLOCKED — '+e.message;}};
 function runReplay(history){const b=replay(history,Date.now(),mode.value,Number($('replayCost').value),Number($('replayDelay').value));$('testout').textContent=`Mode: ${b.mode} · assumed data delay: ${b.delay}s\nEligible: ${b.eligible} · data holds: ${b.reason.hold}\nCandidates: ${b.candidates} · skipped fills: ${b.reason.skipped}\nCompleted: ${b.completed} · wins: ${b.wins}\nNet: ${b.net.toFixed(2)}R · drawdown: ${b.drawdown.toFixed(2)}R\nUnresolved: ${b.unresolved} · no setup: ${b.reason.noSetup}\n${b.trades.map(t=>new Date(t.at).toLocaleString()+' · '+t.side+' · '+t.strategy+' · '+t.r.toFixed(2)+'R').join('\n')}\nIllustrative only. Provider arrival and executable broker prices are not recorded.`;}
 $('test').onclick=()=>{try{if(!raw)throw Error('Load market data');runReplay(raw);}catch(e){$('testout').textContent=e.message;}};
@@ -106,14 +176,5 @@ $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!
 
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
-$('pauseApply').onclick=async()=>{if(!credentials()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',headers:{'x-aurum-token':credentials(),'Content-Type':'application/json'},body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
+$('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
 $('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:8,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,paper:j.paper,paperStats:j.paperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
-const quiz=[
- {q:'Price prints HH and HL on the same timeframe. What does it usually indicate?',options:['Upward structure','Downward structure','Guaranteed BUY'],answer:0,explain:'HH + HL suggests an upward structure. It does not guarantee the next move or a BUY.'},
- {q:'A wick crosses a prior low, but the candle closes back above it. What may this represent?',options:['Guaranteed reversal','A possible low-side liquidity sweep','Confirmed downtrend'],answer:1,explain:'A sweep can occur when price breaches a prior low and reclaims it. Wait for later confirmation.'},
- {q:'A candle closes below the last confirmed swing low during an up structure. What is it?',options:['Higher high','Possible bearish change of character','Automatic SELL order'],answer:1,explain:'A contrary close can suggest CHoCH; subsequent structure, retest, risk and news matter.'},
- {q:'SNOWRAIN shows DATA HOLD. What is the appropriate action?',options:['Trade on the last signal','Increase lot size','Wait for fresh validated data'],answer:2,explain:'Data Hold blocks all new candidates. A stale price is not a current entry.'},
- {q:'The score is 100/100. What is it?',options:['All technical rules passed','100% chance of profit','Live FTMO approval'],answer:0,explain:'A score is rule compliance, never a win probability or account approval.'}
-];
-let qi=0,qcorrect=0;function paintQuiz(){const q=quiz[qi];$('quizQuestion').textContent=q.q;$('quizOptions').replaceChildren();$('quizResult').textContent='';q.options.forEach((option,i)=>{const b=document.createElement('button');b.className='secondary quiz-answer';b.textContent=option;b.onclick=()=>{for(const child of $('quizOptions').children)child.disabled=true;if(i===q.answer)qcorrect++;$('quizResult').textContent=(i===q.answer?'Correct! ':'Not quite. ')+q.explain;$('quizNext').disabled=false;};$('quizOptions').append(b);});$('quizNext').disabled=true;$('quizNext').textContent=qi===quiz.length-1?'Finish quiz':'Next question';$('quizProgress').textContent=(qi+1)+' / '+quiz.length;}
-function nextQuiz(){if(qi<quiz.length-1){qi++;paintQuiz();}else{$('quizQuestion').textContent='Your result: '+qcorrect+' / '+quiz.length;$('quizOptions').replaceChildren();$('quizResult').textContent='Repeat the lessons and practice on demo.';$('quizNext').textContent='Restart';$('quizNext').onclick=()=>{qi=0;qcorrect=0;paintQuiz();$('quizNext').onclick=nextQuiz;};}}$('quizNext').onclick=nextQuiz;paintQuiz();

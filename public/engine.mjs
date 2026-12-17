@@ -1,4 +1,4 @@
-import {cleanRows,checkRecent} from './quality.mjs?v=80';
+import {cleanRows,checkRecent} from './quality.mjs?v=81';
 export const TF={'1m':1,'5m':5,'15m':15,'1h':60,'4h':240};
 const hi=a=>Math.max(...a.map(x=>x.high)),lo=a=>Math.min(...a.map(x=>x.low)),mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
 export const closeTime=(x,tf)=>Date.parse(x.time)+TF[tf]*60000;

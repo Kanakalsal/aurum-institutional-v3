@@ -12,7 +12,7 @@ export default async()=>{
   const now=Date.now(),old=await read(s,KEY);
   if(!eligible(now)&&!old?.paper?.some(x=>x.status==='pending'||x.status==='active'))return new Response(null,{status:204});
   if(old?.slot===bucket(now)&&old.stage==='done'&&!old.retryable)return new Response(null,{status:204});
-  await runShared(s,{snapshot,getSubscription,getPause:async()=>Number((await read(s,PAUSE_KEY))?.until)||0,send:(sub,p)=>send(s,sub,p)});
+  await runShared(s,{snapshot,trigger:"scheduled",getSubscription,getPause:async()=>Number((await read(s,PAUSE_KEY))?.until)||0,send:(sub,p)=>send(s,sub,p)});
  }catch(e){console.warn('Scheduled scan unavailable',e?.name);}
  return new Response(null,{status:204});
 };

@@ -1,6 +1,7 @@
 // Durable scan lease, shared candidate lock, bounded retry and forward paper ledger.
 import {analyse,guard,session,displayStatus} from './public/engine.mjs';
 import {reconcile} from './public/feed.mjs';
+import {isExpired} from './public/scan-clock.mjs';
 import {openPaper,updatePaper,paperStats} from './paper.mjs';
 export const KEY='scan-state-v8', PAUSE_KEY='scan-pause-v8', MODE='Conservative', LEASE=45000;
 export const bucket=t=>Math.floor((t-120000)/300000);
@@ -10,13 +11,13 @@ const retryAt=slot=>slot*300000+180000;
 const response=(state,now,pause=0)=>{
  const paused=pause>now;
  const decision=paused&&state.decision?{...state.decision,signal:'WAIT',plan:null,candidate:'WAIT',reason:'PAUSED — manual news / safety hold'}:state.decision??null;
- return {version:8,mode:MODE,at:state.finishedAt??state.startedAt,stage:state.stage,background:state.background??false,
+ return {version:8,revision:'8.1',mode:MODE,at:state.finishedAt??state.startedAt,stage:state.stage,background:state.background??false,
  status:paused?'PAUSED — manual news / safety hold':state.status,decision,snapshot:state.snapshotReady?state.snapshot??null:null,audit:state.audit??null,problems:state.problems??[],
  events:state.events??[],candidates:state.candidates??[],paper:state.paper??[],paperStats:paperStats(state.paper??[]),pauseUntil:pause||0,
  stats:state.stats??{attempts:0,requests:0,full:0,incremental:0,retries:0},attempt:state.attempt??1,
- nextAt:state.retryable&&state.attempt===1?retryAt(state.slot):(state.slot+1)*300000+120000,expired:!!decision&&now-decision.at>150000};
+ nextAt:state.retryable&&state.attempt===1?retryAt(state.slot):(state.slot+1)*300000+120000,expired:!!decision&&isExpired(decision.at,now)};
 };
-export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,evaluate=analyse,auditFeed=reconcile,getPause=async()=>0}){
+export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,evaluate=analyse,auditFeed=reconcile,getPause=async()=>0,trigger="app"}){
  const start=clock(),slot=bucket(start);let base,claim;
  const respond=async state=>response(state,clock(),await getPause());
  for(let i=0;i<4;i++){
@@ -67,7 +68,7 @@ export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,
   state.status='SCAN ERROR — '+message;state.decision=null;state.snapshotReady=false;
   state.retryable=/network connection failed|request timed out|provider server error/i.test(message)&&!/credit|authentication|permission|plan restriction/i.test(message);
  }
- state.finishedAt=clock();state.events=trim([...state.events,{at:state.finishedAt,status:state.status,score:state.decision?.score??null,source:state.background?'shared / push':'foreground',attempt:state.attempt,fetch:state.snapshotReady?state.snapshot.mode:null,requests:state.snapshotReady?state.snapshot.requests:null}],288);
+ state.finishedAt=clock();state.events=trim([...state.events,{at:state.finishedAt,status:state.status,score:state.decision?.score??null,source:trigger==='scheduled'?'scheduled':'app',attempt:state.attempt,fetch:state.snapshotReady?state.snapshot.mode:null,requests:state.snapshotReady?state.snapshot.requests:null}],288);
  state.stage=delivery&&sub?'claimed':'done';
  const committed=await s.setJSON(KEY,state,{onlyIfMatch:claim.etag});
  if(!committed.modified)throw Error('Scan lease superseded; no alert sent');
@@ -76,7 +77,7 @@ export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,
   try{
    const active=await getSubscription();
    if(await getPause()>clock())message='not sent — manual safety hold';
-   else if(active&&active.endpoint===sub.endpoint&&clock()-state.decision.at<=150000){
+   else if(active&&active.endpoint===sub.endpoint&&!isExpired(state.decision.at,clock())){
     await send(active,{title:'SNOWRAIN · '+delivery.side+' demo candidate',body:delivery.strategy+' · '+delivery.entry.toFixed(2)+' · verify in app; not an order',tag:delivery.id});message='push service accepted';
    }else if(active&&active.endpoint===sub.endpoint)message='not sent — expired';
   }catch{message='push failed / delivery unconfirmed';}
