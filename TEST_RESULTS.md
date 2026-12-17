@@ -26,3 +26,19 @@ All five historical candidates were SELL; the paper tracker correctly declined t
 ## Automated regression suite
 
 35 checks passed, covering: valid closed candles, provider merge/revision checks, one-request incremental scanning, periodic verification, missing/reconstructed bars, mismatch and freshness holds, durable lock/claim, concurrency, bounded retry, no retry on quota error, manual shared pause, no duplicate alert, forward paper outcome accounting and gaps, quote drift, confirmed HH/HL/LH/LL, neutral break/BOS/CHoCH and liquidity sweep, DST-aware session levels, frontend DOM rendering/charts/quiz, scanner preference, and risk sizing. Tests use mocks. A real iPhone or browser visual render was not available; installed-app and production deployment validation remain pending.
+
+## V8.1 reliability update — 17 December 2026
+
+All 43 local automated tests passed on Node 24.24.0. The V8 historical results above are retained for transparency; no new trading-performance claim is made.
+
+New regression coverage includes:
+- five-minute scan countdown, unchanged 150-second candidate expiry, between-scan and overdue states, bounded foreground polling;
+- scheduled vs app scan source and same-window deduplication;
+- three-bar bullish/bearish FVG and partial/full fills; reset across a missing bar;
+- normalized buying/selling candle pressure (OHLC only);
+- signed, random, seven-day secure market session, tamper/expiry/secret rotation checks and cookie flags;
+- mock UI with FVG/pressure rendering, removed Academy, expired BUY blocked, token-free remembered refresh, and data hold.
+ 
+This is local automated/mocked validation. Real Netlify, live data entitlement, actual iOS PWA cookies, background scheduling, push delivery and real trading performance have not been validated here. After deploy, verify the new V8.1 header, tick Remember this device and refresh twice; close/reopen the installed PWA and test again. Check recent scan history in a preferred signal session for SERVER entries while the app was closed. Do not use demo candidates as live trading instructions.
+
+A local Chromium smoke-test attempt could not launch because the browser executable was unavailable. HTML nesting and unique IDs were checked, and the mock DOM regression passed.
