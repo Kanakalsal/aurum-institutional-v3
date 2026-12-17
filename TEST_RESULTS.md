@@ -42,3 +42,28 @@ New regression coverage includes:
 This is local automated/mocked validation. Real Netlify, live data entitlement, actual iOS PWA cookies, background scheduling, push delivery and real trading performance have not been validated here. After deploy, verify the new V8.1 header, tick Remember this device and refresh twice; close/reopen the installed PWA and test again. Check recent scan history in a preferred signal session for SERVER entries while the app was closed. Do not use demo candidates as live trading instructions.
 
 A local Chromium smoke-test attempt could not launch because the browser executable was unavailable. HTML nesting and unique IDs were checked, and the mock DOM regression passed.
+
+
+## V8.2 adaptive research update — 17 December 2026
+
+User scan screenshots showed reliable server scans every five minutes, with a 70/100 alignment-only rejection at 15:02. The exact OHLC for that live rejection is not available, so it was not retrospectively classified as a trade. An engineered transition fixture reproduced the same rejection in the original Conservative engine; Adaptive passed all mandatory technical gates for both a mirrored BUY and SELL fixture. When 1h opposed the direction, the full candidate remained blocked and only a clearly labeled watch was produced. These fixtures test control logic, not win probability.
+
+The original provider, API cadence, saved session, expiry, entry drift, risk budgets, closed retest and shared lock are retained. V8.2 adds separate early-watch state and notification throttling. All 55 automated tests passed on Node 24.24.0. These include the retained 43 checks plus new adaptive context, mirrored BUY/SELL, stale/continuous-data and entry-drift blocking, sweep and momentum precursor, separate watch ledger, throttling, expired watch, shared pause and mock UI behavior.
+
+### Offline full shared-scanner replay (final V8.2)
+
+The private OHLC files from 14 and 16 December were replayed using the same provider adapter, mock push, shared state machine, forward paper ledger and a simulated 120-second feed delay. No real API or orders. The 14 December file covers only a short London session. The 16 December file is the same sample used above, so neither is an independent validation set. No thresholds were optimized for their paper performance.
+
+| Measure | 14 Dec 08:02–09:07 | 16 Dec 08:02–18:57 |
+|---|---:|---:|
+| Five-minute scan windows | 14 | 132 |
+| Mock provider requests | 22 | 176 |
+| Data holds / errors | 0 / 0 | 0 / 0 |
+| Distinct watch claims | 1 | 7 |
+| Confirmed demo candidates | 1 | 5 |
+| Paper fills skipped | 1 | 3 |
+| Completed paper outcomes | 0 | 2 |
+| Wins / losses | 0 / 0 | 0 / 2 |
+| Net R after estimated costs | 0 | -2.10 |
+
+The extra watches did not create extra paper trades. On 16 Dec the confirmed-candidate count matched the original sample count, not an increase. The two completed trades lost; V8.2 has not established a reliable trading edge. Treat all candidates as demo research. Actual provider timestamps, executable bid/ask, iOS background delivery, Netlify deployment and funded-account outcomes remain unverified. No private OHLC exports are included in the package.

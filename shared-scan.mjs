@@ -3,17 +3,17 @@ import {analyse,guard,session,displayStatus} from './public/engine.mjs';
 import {reconcile} from './public/feed.mjs';
 import {isExpired} from './public/scan-clock.mjs';
 import {openPaper,updatePaper,paperStats} from './paper.mjs';
-export const KEY='scan-state-v8', PAUSE_KEY='scan-pause-v8', MODE='Conservative', LEASE=45000;
+export const KEY='scan-state-v8', PAUSE_KEY='scan-pause-v8', MODE='Adaptive', LEASE=45000;
 export const bucket=t=>Math.floor((t-120000)/300000);
 export const eligible=t=>{const d=new Date(t).getUTCDay();return d>0&&d<6&&session(t)!=='Outside preferred window';};
 const opts=x=>x?{onlyIfMatch:x.etag}:{onlyIfNew:true}, meta=s=>s.getWithMetadata(KEY,{type:'json'}),trim=(a,n)=>a.slice(-n);
 const retryAt=slot=>slot*300000+180000;
 const response=(state,now,pause=0)=>{
  const paused=pause>now;
- const decision=paused&&state.decision?{...state.decision,signal:'WAIT',plan:null,candidate:'WAIT',reason:'PAUSED — manual news / safety hold'}:state.decision??null;
- return {version:8,revision:'8.1',mode:MODE,at:state.finishedAt??state.startedAt,stage:state.stage,background:state.background??false,
+ const decision=paused&&state.decision?{...state.decision,signal:'WAIT',plan:null,watch:null,candidate:'WAIT',reason:'PAUSED — manual news / safety hold'}:state.decision??null;
+ return {version:8,revision:'8.2',mode:MODE,at:state.finishedAt??state.startedAt,stage:state.stage,background:state.background??false,
  status:paused?'PAUSED — manual news / safety hold':state.status,decision,snapshot:state.snapshotReady?state.snapshot??null:null,audit:state.audit??null,problems:state.problems??[],
- events:state.events??[],candidates:state.candidates??[],paper:state.paper??[],paperStats:paperStats(state.paper??[]),pauseUntil:pause||0,
+ events:state.events??[],candidates:state.candidates??[],watches:state.watches??[],paper:state.paper??[],paperStats:paperStats(state.paper??[]),adaptivePaperStats:paperStats((state.paper??[]).filter(p=>p.mode==='Adaptive')),pauseUntil:pause||0,
  stats:state.stats??{attempts:0,requests:0,full:0,incremental:0,retries:0},attempt:state.attempt??1,
  nextAt:state.retryable&&state.attempt===1?retryAt(state.slot):(state.slot+1)*300000+120000,expired:!!decision&&isExpired(decision.at,now)};
 };
@@ -29,7 +29,7 @@ export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,
   if(old?.slot===slot&&old.stage==='running'&&old.attempt>=2)return respond({...old,stage:'done',snapshotReady:false,status:'SCAN ERROR — interrupted second attempt; wait for next window'});
   const attempt=old?.slot===slot?(old.attempt??0)+1:1;
   const state={slot,stage:'running',attempt,startedAt:start,leaseUntil:start+LEASE,background:old?.background??false,lock:old?.lock??null,
-   snapshot:old?.snapshot??null,snapshotReady:false,events:old?.events??[],candidates:old?.candidates??[],paper:old?.paper??[],
+   snapshot:old?.snapshot??null,snapshotReady:false,events:old?.events??[],candidates:old?.candidates??[],watches:old?.watches??[],paper:old?.paper??[],
    stats:{...(old?.stats??{attempts:0,requests:0,full:0,incremental:0,retries:0})},status:'Checking market feed'};
   const w=await s.setJSON(KEY,state,opts(base));
   if(w.modified){claim={data:state,etag:w.etag};break;}
@@ -58,9 +58,13 @@ export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,
    const {observed,...compact}=decision;state.decision=compact;
    state.status=displayStatus(compact)+' · '+compact.reason;
    if(compact.plan){
-    const p=compact.plan;delivery={id:p.id,at:now,side:p.side,strategy:p.strategy,entry:p.entry,stop:p.stop,targets:p.targets,delivery:sub?'claimed':'foreground only'};
+    const p=compact.plan;delivery={id:p.id,kind:'candidate',mode:compact.mode??MODE,at:now,side:p.side,strategy:p.strategy,entry:p.entry,stop:p.stop,targets:p.targets,delivery:sub?'claimed':'foreground only'};
     state.candidates=trim([...state.candidates,delivery],1000);
-    state.paper=trim([...state.paper,openPaper(p,compact,now)],1000);
+    state.paper=trim([...state.paper,{...openPaper(p,compact,now),mode:compact.mode??MODE}],1000);
+   }else if(compact.watch&&!isExpired(compact.at,now)&&!state.watches.some(w=>w.id===compact.watch.id||w.side===compact.watch.side&&now-w.at<30*60000)){
+    const w=compact.watch;
+    delivery={id:w.id,kind:'watch',mode:compact.mode??MODE,at:now,side:w.side,strategy:w.strategy,level:w.level,reason:w.reason,delivery:sub?'claimed':'foreground only'};
+    state.watches=trim([...state.watches,delivery],1000);
    }
   }
  }catch(e){
@@ -68,7 +72,7 @@ export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,
   state.status='SCAN ERROR — '+message;state.decision=null;state.snapshotReady=false;
   state.retryable=/network connection failed|request timed out|provider server error/i.test(message)&&!/credit|authentication|permission|plan restriction/i.test(message);
  }
- state.finishedAt=clock();state.events=trim([...state.events,{at:state.finishedAt,status:state.status,score:state.decision?.score??null,source:trigger==='scheduled'?'scheduled':'app',attempt:state.attempt,fetch:state.snapshotReady?state.snapshot.mode:null,requests:state.snapshotReady?state.snapshot.requests:null}],288);
+ state.finishedAt=clock();state.events=trim([...state.events,{at:state.finishedAt,status:state.status,score:state.decision?.score??null,mode:state.decision?.mode??MODE,topSetup:state.decision?.opportunities?.[0]?.name??null,topSide:state.decision?.opportunities?.[0]?.side??null,source:trigger==='scheduled'?'scheduled':'app',attempt:state.attempt,fetch:state.snapshotReady?state.snapshot.mode:null,requests:state.snapshotReady?state.snapshot.requests:null}],288);
  state.stage=delivery&&sub?'claimed':'done';
  const committed=await s.setJSON(KEY,state,{onlyIfMatch:claim.etag});
  if(!committed.modified)throw Error('Scan lease superseded; no alert sent');
@@ -78,10 +82,11 @@ export async function runShared(s,{snapshot,getSubscription,send,clock=Date.now,
    const active=await getSubscription();
    if(await getPause()>clock())message='not sent — manual safety hold';
    else if(active&&active.endpoint===sub.endpoint&&!isExpired(state.decision.at,clock())){
-    await send(active,{title:'SNOWRAIN · '+delivery.side+' demo candidate',body:delivery.strategy+' · '+delivery.entry.toFixed(2)+' · verify in app; not an order',tag:delivery.id});message='push service accepted';
+    const watch=delivery.kind==='watch';
+    await send(active,{title:'SNOWRAIN · '+delivery.side+(watch?' WATCH — not an entry':' demo candidate'),body:watch?delivery.strategy+' · check for confirmation in app; no entry plan':delivery.strategy+' · '+delivery.entry.toFixed(2)+' · verify in app; not an order',tag:delivery.id});message='push service accepted';
    }else if(active&&active.endpoint===sub.endpoint)message='not sent — expired';
   }catch{message='push failed / delivery unconfirmed';}
-  state.candidates=state.candidates.map(c=>c.id===delivery.id?{...c,delivery:message}:c);state.stage='done';
+  const list=delivery.kind==='watch'?'watches':'candidates';state[list]=state[list].map(c=>c.id===delivery.id?{...c,delivery:message}:c);state.stage='done';
   await s.setJSON(KEY,state,{onlyIfMatch:committed.etag});
  }
  return respond(state);
