@@ -18,7 +18,7 @@ export default async req=>{
    const text=await req.text();if(text.length>1000)return reply({error:'Request too large'},413);
    let j;try{j=JSON.parse(text);}catch{return reply({error:'Invalid JSON'},400);}
    if(![0,30,60,120].includes(j.pauseMinutes))return reply({error:'Invalid pause duration'},400);
-   const requested=Date.now()+j.pauseMinutes*60000;const until=(bucket(requested)+1)*300000+120000;await s.setJSON(PAUSE_KEY,{until});return reply({version:8,revision:"8.1",pauseUntil:until});
+   const requested=Date.now()+j.pauseMinutes*60000;const until=(bucket(requested)+1)*300000+120000;await s.setJSON(PAUSE_KEY,{until});return reply({version:8,revision:"8.2",pauseUntil:until});
   }
   if(req.method!=='GET')return reply({error:'Method not allowed'},405);
   const result=await runShared(s,{snapshot,getPause,getSubscription:async()=>{if(!push||push.length<24)return null;const x=await read(s,'subscription-v8');return validSubscription(x)?x:null;},send:(sub,p)=>send(s,sub,p)});
