@@ -31,3 +31,8 @@ test('provider credit errors are never retried in same window',async()=>{
  const s=new Store();let time=t,count=0;const d={...deps(),clock:()=>time,snapshot:async()=>{count++;throw Error('API rate or credit limit');}};
  await runShared(s,d);time+=60000;await runShared(s,d);assert.equal(count,1);
 });
+test('scheduled versus app scan origin is recorded without repeating provider calls in a window',async()=>{
+ const s=new Store();let calls=0;const d={...deps(),snapshot:async()=>{calls++;return{candles:{}};},trigger:'scheduled'};
+ const a=await runShared(s,d);assert.equal(a.revision,'8.1');assert.equal(a.events.at(-1).source,'scheduled');
+ const b=await runShared(s,{...d,trigger:'app'});assert.equal(calls,1);assert.deepEqual(b.events,a.events);
+});
