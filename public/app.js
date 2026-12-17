@@ -1,12 +1,12 @@
-import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=81';
-import {replay} from './replay.mjs?v=81';
-import {size,displayStatus,checkQuote,session} from './engine.mjs?v=81';
-import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock.mjs?v=81';
+import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=82';
+import {replay} from './replay.mjs?v=82';
+import {size,displayStatus,checkQuote,session} from './engine.mjs?v=82';
+import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock.mjs?v=82';
 const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const mode=$('mode');mode.value=get('aurum-v6-mode','Conservative');if(!['Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Conservative';mode.onchange=()=>{put('aurum-v6-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
+const mode=$('mode');mode.value=get('snowrain-v82-replay-mode','Adaptive');if(!['Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Adaptive';mode.onchange=()=>{put('snowrain-v82-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let signalLog=[];
-function showSignals(){ $('signalLog').textContent=signalLog.length?signalLog.slice(-30).reverse().map(x=>`${new Date(x.at).toLocaleString()} · ${x.side} · ${x.strategy}
+function showSignals(){ $('signalLog').textContent=signalLog.length?signalLog.slice(-30).reverse().map(x=>`${new Date(x.at).toLocaleString()} · ${x.side} · ${x.strategy} · ${x.mode??'Legacy'}
 Entry ${fmt(x.entry)} | SL ${fmt(x.stop)} | TP2 ${fmt(x.targets[1])}
 ${x.delivery}`).join('\n\n'):'No recorded server demo candidates yet.';}showSignals();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>reg=r).catch(()=>{});
@@ -55,16 +55,17 @@ $('forgetLogin').onclick=forgetLogin;rememberDevice.onchange=()=>{if(!rememberDe
 const date=t=>t==null?'—':new Date(t).toLocaleString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
 function renderDiagnostics(j){
  lastServer=j;signalLog=j.candidates??[];showSignals();
+ $('watchLog').textContent=(j.watches??[]).slice(-25).reverse().map(w=>date(w.at)+' · '+w.side+' WATCH · '+w.strategy+' · '+w.reason+' · '+w.delivery).join('\n\n')||'No server watches recorded yet.';
  const stats=j.stats??{},snap=j.snapshot;
  $('feedMode').textContent=snap?.mode??'—';$('fullCheck').textContent=date(snap?.lastFullAt);$('apiCount').textContent=String(stats.requests??0);$('retryCount').textContent=String(stats.retries??0);
  $('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'No manual pause';
- const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}`;
- $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
+ const p=j.paperStats??{},a=j.adaptivePaperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nAdaptive only: ${a.completed??0} completed · ${a.wins??0} wins · Net ${Number(a.net??0).toFixed(2)}R`;
+ $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+(t.mode??'Legacy')+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
  $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
  $('lastScheduled').textContent=date((j.events??[]).filter(x=>x.source==='scheduled').at(-1)?.at);
  $('lastScan').textContent=date(j.at);$('nextScan').textContent=date(j.nextAt);
- $('scanHistory').textContent=(j.events??[]).slice(-24).reverse().map(x=>date(x.at)+' · '+(x.source==='scheduled'?'SERVER':x.source==='app'?'APP':'LEGACY')+' · '+x.status+(x.score===null?'':' · '+x.score+'/100')).join('\n')||'No server scans recorded.';
+ $('scanHistory').textContent=(j.events??[]).slice(-24).reverse().map(x=>date(x.at)+' · '+(x.source==='scheduled'?'SERVER':x.source==='app'?'APP':'LEGACY')+' · '+(x.mode??'Legacy')+(x.topSetup?' · '+x.topSide+' '+x.topSetup:'')+' · '+x.status+(x.score===null?'':' · '+x.score+'/100')).join('\n')||'No server scans recorded.';
  const target=$('freshness');target.replaceChildren();
  for(const [tf,q] of Object.entries(j.audit??{})){const row=document.createElement('div');row.className='fresh-row';const a=document.createElement('strong'),b=document.createElement('span'),c=document.createElement('span');a.textContent=tf;b.textContent=date(q.actual)+' / '+date(q.expected);c.className=(q.missing||q.recentMismatch?'warning':'buy');c.textContent=q.recentMismatch?'Mismatch':q.missing?'Lag '+q.missing:q.derived?'Rebuilt '+q.derived:'OK';row.append(a,b,c);target.append(row);}
  if(!target.children.length)target.textContent='Awaiting audited market data.';
@@ -115,7 +116,7 @@ async function refresh(){
   const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
   if(r.status===401||r.status===403){authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
   if(!r.ok)throw Error(j.error||'Server error');
-  if(j.version!==8||j.revision!=='8.1')throw Error('Deploy all SNOWRAIN V8.1 files, including the Netlify backend.');
+  if(j.version!==8||j.revision!=='8.2')throw Error('Deploy all SNOWRAIN V8.2 files, including the Netlify backend.');
   phoneError=null;authBlocked=false;lastFetchAt=Date.now();
   if(j.sessionRemembered){remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
   raw=j.snapshot?.candles??null;renderDiagnostics(j);
@@ -124,9 +125,12 @@ async function refresh(){
   if(!s){clearMarket(j.status);$('signal').textContent=j.status.startsWith('DATA')?'DATA HOLD':j.status.startsWith('PAUSED')?'PAUSED':j.status.includes('ERROR')?'SCAN ERROR':'WAIT';return;}
   render(s);
   if(j.status.startsWith('PAUSED')){$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}
-  $('marketnote').textContent=j.status+' · '+s.regime+' · '+s.session+' · server Conservative mode';
+  $('marketnote').textContent=j.status+' · '+s.regime+' · '+s.session+' · server '+(s.mode??j.mode??'unknown')+' mode';
   if(j.status.startsWith('PAUSED')){current=null;return;}
   if(j.expired||isExpired(s.at,Date.now())){expireMarket();return;}
+  if(s.watch&&!j.background&&(j.watches??[]).some(w=>w.id===s.watch.id&&w.delivery==='foreground only')&&s.watch.id!==get('snowrain-v82-last-watch','')){
+   if(put('snowrain-v82-last-watch',s.watch.id))await notify('SNOWRAIN · '+s.watch.side+' WATCH — not an entry',s.watch.strategy+' · check for confirmation in app.',s.watch.id);
+  }
   if(s.plan&&!j.background&&s.plan.id!==get('snowrain-v8-last-alert','')){if(put('snowrain-v8-last-alert',s.plan.id))await notify('SNOWRAIN · '+s.signal,'Demo candidate '+fmt(s.price)+'. Verify news and risk in app.',s.plan.id);}
  }catch(e){failed=true;phoneError=e.message;raw=null;clearMarket('CONNECTION — '+e.message);$('signal').textContent=authBlocked?'ACCESS':'CONNECTION';}
  finally{const changed=credentials()&&credentials()!==fetchingToken;busy=false;fetchingToken=null;$('refresh').disabled=false;if(changed)authBlocked=false;paintClock();if(changed&&scanning&&!document.hidden)void refresh();else scheduleScan(failed);}
@@ -177,4 +181,4 @@ $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
 $('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
-$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:8,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,paper:j.paper,paperStats:j.paperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:8,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
