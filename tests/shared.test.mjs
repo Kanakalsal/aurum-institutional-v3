@@ -33,12 +33,12 @@ test('provider credit errors are never retried in same window',async()=>{
 });
 test('scheduled versus app scan origin is recorded without repeating provider calls in a window',async()=>{
  const s=new Store();let calls=0;const d={...deps(),snapshot:async()=>{calls++;return{candles:{}};},trigger:'scheduled'};
- const a=await runShared(s,d);assert.equal(a.revision,'8.2');assert.equal(a.events.at(-1).source,'scheduled');
+ const a=await runShared(s,d);assert.equal(a.revision,'8.3');assert.equal(a.events.at(-1).source,'scheduled');
  const b=await runShared(s,{...d,trigger:'app'});assert.equal(calls,1);assert.deepEqual(b.events,a.events);
 });
 const mockWatch=(at,id='watch-1')=>({signal:'WAIT',score:70,at:at-60000,reason:'BUY watch — not an entry',mode:'Adaptive',opportunities:[],observed:[],plan:null,watch:{id,side:'BUY',strategy:'FVG mitigation',level:3650,reason:'Retest observation — not an entry'}});
 test('watch uses distinct at-most-once claim and never opens paper candidate',async()=>{
- const s=new Store();let sent=[];const d={...deps(),evaluate:(_c,at,mode)=>{assert.equal(mode,'Adaptive');return mockWatch(at);},send:async(_sub,p)=>sent.push(p)};
+ const s=new Store();let sent=[];const d={...deps(),evaluate:(_c,at,mode)=>{assert.equal(mode,'Price Action');return mockWatch(at);},send:async(_sub,p)=>sent.push(p)};
  const j=await runShared(s,d);assert.equal(j.watches.length,1);assert.equal(j.watches[0].delivery,'push service accepted');assert.equal(j.paper.length,0);assert.equal(j.candidates.length,0);assert.match(sent[0].title,/WATCH — not an entry/);
  await runShared(s,d);assert.equal(sent.length,1);
  const next=await runShared(s,{...d,clock:()=>t+300000,evaluate:(_c,at)=>mockWatch(at,'watch-2')});assert.equal(next.watches.length,1);assert.equal(sent.length,1);
