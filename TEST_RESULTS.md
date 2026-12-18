@@ -67,3 +67,22 @@ The private OHLC files from 14 and 16 December were replayed using the same prov
 | Net R after estimated costs | 0 | -2.10 |
 
 The extra watches did not create extra paper trades. On 16 Dec the confirmed-candidate count matched the original sample count, not an increase. The two completed trades lost; V8.2 has not established a reliable trading edge. Treat all candidates as demo research. Actual provider timestamps, executable bid/ask, iOS background delivery, Netlify deployment and funded-account outcomes remain unverified. No private OHLC exports are included in the package.
+
+
+## V8.3 price-action research update — 18 December 2026
+
+66 local tests passed. The previous 55 regression checks remain, with updated
+version/mode assertions. Eleven new tests exercise:
+- engineered rising and mirrored falling 5m momentum breakout/breakdown: V8.2 Adaptive WAIT, V8.3 Price Action produces BUY/SELL demo candidate respectively; validates SL and 1R/2R/3R target direction and distance;
+- chasing, opposing 15m/1h, continuity, session, post-confirmation level failure, wick-only breaks, high-volatility hold and existing candidate lock;
+- two-bar pullback engulfing and sweep/rejection detection in both directions;
+- nearby target-side confirmed historical levels and removing breached levels;
+- mocked shared server with real analysis logic and a fixture snapshot (feed audit mocked), verified mode, numerical SL/TP push payload and deduplication. Mock UI verifies explicit TP1/TP2/TP3 labels.
+
+The fixture prices are synthetic. No OHLC data for the user's reported 17 December
+drop were available in this turn, and that move has **not** been replayed or
+retrospectively claimed as a successful trade. No historical profitability,
+real Netlify deployment, real-time feed or iPhone push delivery has been
+established for V8.3. The release does not claim a daily signal count or
+profitable trading edge. The prior observed sample losses remain relevant
+limitations, not new-version performance. Use demo/forward research only.
