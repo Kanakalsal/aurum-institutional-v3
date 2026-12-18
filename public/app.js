@@ -1,16 +1,45 @@
-import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=83';
-import {replay} from './replay.mjs?v=83';
-import {size,displayStatus,checkQuote,session} from './engine.mjs?v=83';
-import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock.mjs?v=83';
+import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=85';
+import {replay} from './replay.mjs?v=85';
+import {size,displayStatus,checkQuote,session} from './engine.mjs?v=85';
+import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock.mjs?v=85';
 const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const mode=$('mode');mode.value=get('snowrain-v83-replay-mode','Price Action');if(!['Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Price Action';mode.onchange=()=>{put('snowrain-v83-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
+const mode=$('mode');mode.value=get('snowrain-v85-replay-mode','Responsive');if(!['Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Responsive';mode.onchange=()=>{put('snowrain-v85-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let signalLog=[];
-function showSignals(){ $('signalLog').textContent=signalLog.length?signalLog.slice(-30).reverse().map(x=>`${new Date(x.at).toLocaleString()} · ${x.side} · ${x.strategy} · ${x.mode??'Legacy'}
-Entry ${fmt(x.entry)} | SL ${fmt(x.stop)} | TP2 ${fmt(x.targets[1])}
-${x.delivery}`).join('\n\n'):'No recorded server demo candidates yet.';}showSignals();
+function historicalText(x){
+ return `${new Date(x.at).toLocaleString()} · ${x.side} · ${x.strategy}\nEntry ${fmt(x.entry)} | SL ${fmt(x.stop)}\nTP1 ${fmt(x.targets?.[0])} · TP2 ${fmt(x.targets?.[1])} · TP3 ${fmt(x.targets?.[2])}\n${x.delivery??'Delivery unknown'}`;
+}
+function showSignals(){
+ $('signalLog').textContent=signalLog.length?signalLog.slice(-30).reverse().map(historicalText).join('\n\n'):'No recorded server demo candidates yet.';
+ $('latestSignal').textContent=signalLog.length?historicalText(signalLog.at(-1)):'No recorded candidates yet.';
+}
+showSignals();
+function paintEntry(p){
+ const active=!!p;
+ for(const [id,val] of [['entryValue',p?.entry],['stopValue',p?.stop],['tp1Value',p?.targets?.[0]],['tp2Value',p?.targets?.[1]],['tp3Value',p?.targets?.[2]]])$(id).textContent=active&&Number.isFinite(val)?fmt(val):'—';
+ $('entryGrid').classList.toggle('inactive',!active);$('lastCandidate').hidden=active;
+ $('planFreshness').textContent=active?p.side+' · demo candidate':'No fresh candidate';
+}
+function paintDirection(d,historical=false){
+ const e=$('marketDirection');
+ e.textContent=d===1?'RISING':d===-1?'FALLING':d===0?'SIDEWAYS / MIXED':'—';
+ if(historical&&Number.isFinite(d))e.textContent+=' · last scan';
+ e.className=d===1?'buy':d===-1?'sell':'';
+}
+function simpleNote(s,status=''){
+ if(status.startsWith('PAUSED'))return 'Alerts paused manually.';
+ if(s.plan)return s.plan.strategy+' · Confirmed technical demo candidate. Check MT5 quote, news and risk.';
+ if(s.reason?.includes('candidate tracked'))return 'Tracking the previous candidate until its stop, 2R or expiry.';
+ if(s.reason?.includes('already recorded'))return 'This setup has already been recorded. Waiting for a distinct setup.';
+ if(s.reason?.includes('Opposing'))return 'BUY and SELL setups conflict. Waiting.';
+ if(s.watch)return s.watch.side+' WATCH · Possible setup, not a confirmed entry.';
+ if(s.session==='Outside preferred window')return 'Outside the preferred signal session.';
+ if(s.reason?.includes('Fresh non-chasing')||s.reason?.includes('non-chasing entry'))return 'Waiting — setup is absent or entry is no longer within bounds.';
+ return 'No confirmed entry yet. Next scan will check again.';
+}
+$('navHealth').onclick=()=>{$('healthDrawer').open=true;};$('navMore').onclick=()=>{$('advanced').open=true;};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>reg=r).catch(()=>{});
-function clearMarket(message){current=null;expiredDecision=null;$('price').textContent='—';$('stamp').textContent='No current market data';$('signal').textContent='WAIT';$('signal').className='pill';$('marketnote').textContent=message;$('chart').replaceChildren();renderStructure();if(raw)$('structureStatus').textContent='Unvalidated for signals · '+$('structureStatus').textContent;$('bias').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('checks').replaceChildren();$('opportunities').replaceChildren();$('details').textContent='No validated snapshot.';$('plan').textContent='';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';$('test').disabled=!raw;}
+function clearMarket(message){paintDirection(null);current=null;expiredDecision=null;$('price').textContent='—';$('stamp').textContent='No current market data';$('signal').textContent='WAIT';$('signal').className='pill';$('marketnote').textContent=message;$('chart').replaceChildren();renderStructure();if(raw)$('structureStatus').textContent='Unvalidated for signals · '+$('structureStatus').textContent;$('bias').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('checks').replaceChildren();$('opportunities').replaceChildren();$('details').textContent='No validated snapshot.';$('plan').textContent='';paintEntry(null);$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';$('test').disabled=!raw;}
 const tfSelect=$('chartTf');const fvgToggle=$('showFvg');fvgToggle.checked=get('snowrain-v81-fvg',true)!==false;fvgToggle.onchange=()=>{put('snowrain-v81-fvg',fvgToggle.checked);renderStructure();};
 function renderLevels(){const rows=raw?.["15m"];if(!rows?.length){$("sessionLevels").textContent="Refresh market to see observed session ranges.";return;}const q=sessionLevels(rows,Date.now());const target=$("sessionLevels");target.replaceChildren();for(const [name,r] of [["Prev. available day "+(q.priorDate??""),q.prior],["Asia 00:00–08:00 UK",q.asia],["London 08:00–16:00 UK",q.london],["Today observed",q.day]]){const e=document.createElement("div"),a=document.createElement("strong"),b=document.createElement("span");e.className="level-row";a.textContent=name;b.textContent=r?fmt(r.low)+" – "+fmt(r.high)+" ("+r.count+" bars)":"—";e.append(a,b);target.append(e);}}
 function renderStructure(){
@@ -36,15 +65,16 @@ function renderStructure(){
  $('structureEvents').textContent=st.events.slice(-5).reverse().map(e=>date(Date.parse(e.time))+' · '+(e.kind==='SWEEP'?'Sweep '+(e.levelType==='H'?'high':'low'):e.kind+(e.dir===1?' ↑':' ↓'))+' · '+fmt(e.price)).join('\n')||'No confirmed break or sweep in available history.';
 }
 tfSelect.onchange=renderStructure;
-function render(s){current=s;expiredDecision=null;$('price').textContent=fmt(s.price);$('stamp').textContent='Last 1m close · '+new Date(s.at).toLocaleString();$('signal').textContent=displayStatus(s);$('signal').className='pill '+s.signal.toLowerCase();$('marketnote').textContent=(s.plan?'':`${s.opportunities.filter(o=>o.plan).length} of ${s.opportunities.length} directional setups passed · `)+s.reason+' · '+s.regime+' · '+s.mode+' · '+s.session+' · Twelve Data candle close, not a broker quote';renderStructure();$('bias').replaceChildren();for(const [tf,b] of Object.entries(s.bias)){const box=document.createElement('div');box.className='metric';box.textContent=tf;const el=document.createElement('b');el.textContent=b===1?'BULL':b===-1?'BEAR':'FLAT';el.className=b===1?'buy':b===-1?'sell':'';box.append(el);$('bias').append(box)}$('score').textContent=s.score+' / 100';$('meter').value=s.score;$('checks').replaceChildren();for(const c of s.checks){const row=document.createElement('div');row.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=c.name;b.textContent=(c.ok?'✓ ':'— ')+(c.ok?c.weight:0)+'/'+c.weight;b.className=c.ok?'buy':'';row.append(a,b);$('checks').append(row)}$('opportunities').replaceChildren();for(const o of s.opportunities){const r=document.createElement('div');r.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=o.name+' · '+o.side+' — '+(o.plan?'TECHNICAL PASS':o.developing?'WATCH':'WAIT')+' · '+o.reason;b.textContent=o.score+'/100';b.className=o.plan&&s.plan?(o.side==='BUY'?'buy':'sell'):'';r.append(a,b);$('opportunities').append(r)}$('details').textContent=`Directional bias (not a signal): ${s.bias['4h']===s.bias['1h']&&s.bias['1h']!==0?(s.bias['1h']===1?'BULLISH':'BEARISH'):'MIXED'}\n15m range ${fmt(s.range.low)} – ${fmt(s.range.high)}\nATR 15m ${fmt(s.atr15)} · 5m ${fmt(s.atr5)}\nRegime: ${s.regime} · ${s.mode}\nTop setup: ${s.opportunities[0].name} · ${s.opportunities[0].side}\nWatch direction: ${s.candidate} (not an entry signal)`;$('plan').textContent=s.plan?`${s.plan.side} demo candidate · Entry ${fmt(s.plan.entry)} · SL ${fmt(s.plan.stop)} · TP1 (1R) ${fmt(s.plan.targets[0])} · TP2 (2R) ${fmt(s.plan.targets[1])} · TP3 (3R) ${fmt(s.plan.targets[2])}${s.plan.structureLevels?.length?' · Nearby historical '+(s.plan.side==='BUY'?'resistance':'support')+': '+s.plan.structureLevels.map(l=>fmt(l.price)+' ('+l.tf+')').join(' / ')+' · context only':''}`:'';$('usePlan').disabled=!s.plan;$('brokerQuote').disabled=!s.plan;$('brokerQuote').value='';$('quoteResult').textContent=s.plan?'Enter current MT5 '+(s.plan.side==='BUY'?'ask':'bid')+' quote to check entry bounds.':'No fresh demo candidate.';$('test').disabled=false;}
+function render(s){current=s;expiredDecision=null;paintEntry(s.plan);paintDirection(s.marketDirection??s.bias?.['5m']);$('price').textContent=fmt(s.price);$('stamp').textContent='Last 1m close · '+new Date(s.at).toLocaleString();$('signal').textContent=displayStatus(s);$('signal').className='pill '+s.signal.toLowerCase();$('marketnote').textContent=(s.plan?'':`${s.opportunities.filter(o=>o.plan).length} of ${s.opportunities.length} directional setups passed · `)+s.reason+' · '+s.regime+' · '+s.mode+' · '+s.session+' · Twelve Data candle close, not a broker quote';renderStructure();$('bias').replaceChildren();for(const [tf,b] of Object.entries(s.bias)){const box=document.createElement('div');box.className='metric';box.textContent=tf;const el=document.createElement('b');el.textContent=b===1?'BULL':b===-1?'BEAR':'FLAT';el.className=b===1?'buy':b===-1?'sell':'';box.append(el);$('bias').append(box)}$('score').textContent=s.score+' / 100';$('meter').value=s.score;$('checks').replaceChildren();for(const c of s.checks){const row=document.createElement('div');row.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=c.name;b.textContent=(c.ok?'✓ ':'— ')+(c.ok?c.weight:0)+'/'+c.weight;b.className=c.ok?'buy':'';row.append(a,b);$('checks').append(row)}$('opportunities').replaceChildren();for(const o of s.opportunities){const r=document.createElement('div');r.className='check';const a=document.createElement('span'),b=document.createElement('strong');a.textContent=o.name+' · '+o.side+' — '+(o.plan?'TECHNICAL PASS':o.developing?'WATCH':'WAIT')+' · '+o.reason;b.textContent=o.score+'/100';b.className=o.plan&&s.plan?(o.side==='BUY'?'buy':'sell'):'';r.append(a,b);$('opportunities').append(r)}$('details').textContent=`Directional bias (not a signal): ${s.bias['4h']===s.bias['1h']&&s.bias['1h']!==0?(s.bias['1h']===1?'BULLISH':'BEARISH'):'MIXED'}\n15m range ${fmt(s.range.low)} – ${fmt(s.range.high)}\nATR 15m ${fmt(s.atr15)} · 5m ${fmt(s.atr5)}\nRegime: ${s.regime} · ${s.mode}\nTop setup: ${s.opportunities[0].name} · ${s.opportunities[0].side}\nWatch direction: ${s.candidate} (not an entry signal)`;$('plan').textContent=s.plan?`${s.plan.side} demo candidate · Entry ${fmt(s.plan.entry)} · SL ${fmt(s.plan.stop)} · TP1 (1R) ${fmt(s.plan.targets[0])} · TP2 (2R) ${fmt(s.plan.targets[1])} · TP3 (3R) ${fmt(s.plan.targets[2])}${s.plan.structureLevels?.length?' · Nearby historical '+(s.plan.side==='BUY'?'resistance':'support')+': '+s.plan.structureLevels.map(l=>fmt(l.price)+' ('+l.tf+')').join(' / ')+' · context only':''}`:'';$('usePlan').disabled=!s.plan;$('brokerQuote').disabled=!s.plan;$('brokerQuote').value='';$('quoteResult').textContent=s.plan?'Enter current MT5 '+(s.plan.side==='BUY'?'ask':'bid')+' quote to check entry bounds.':'No fresh demo candidate.';$('test').disabled=false;}
 async function notify(title,body,tag='aurum-test'){if(!reg||!('Notification' in window)||Notification.permission!=='granted')return;try{await reg.showNotification(title,{body,tag,icon:'icon.png'});}catch(e){$('notifyStatus').textContent='Notification failed: '+e.message;}}
 let remembered=get('snowrain-v81-remembered',false)===true;
 const rememberDevice=$('rememberDevice');rememberDevice.checked=remembered;
 const credentials=()=> $('token').value.trim()||(remembered?'':$('pushToken').value.trim());
 const canAuthenticate=()=>!!credentials()||remembered;
+$('loginDrawer').open=!canAuthenticate();
 const authHeaders=(extra={})=>({...extra,...(credentials()?{'x-aurum-token':credentials()}:{}),...(rememberDevice.checked&&credentials()?{'x-snowrain-remember':'1'}:{})});
 function paintLogin(){ rememberDevice.disabled=busy;$('forgetLogin').disabled=busy||!remembered;$('loginStatus').textContent=remembered?'Saved session · expires within 7 days':authBlocked?'Sign in again':lastFetchAt?'Signed in for this visit':'Not signed in';}
-async function forgetLogin(){
+async function forgetLogin(){$('loginDrawer').open=true;
  if(busy){rememberDevice.checked=remembered;return;}busy=true;clearTimeout(timer);timer=null;pollAt=null;paintClock();
  try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:{'x-snowrain-forget':'1'},cache:'no-store'});if(!r.ok)throw Error('Could not clear saved login');remembered=false;phoneError=null;put('snowrain-v81-remembered',false);rememberDevice.checked=false;$('token').value='';$('pushToken').value='';authBlocked=false;lastFetchAt=null;lastServer=null;raw=null;clearMarket('Saved session cleared. Enter your private password to reconnect.');$('signal').textContent='CONNECT';clearTimeout(timer);pollAt=null;paintClock();}
  catch(e){rememberDevice.checked=remembered;phoneError=e.message;}
@@ -59,7 +89,7 @@ function renderDiagnostics(j){
  const stats=j.stats??{},snap=j.snapshot;
  $('feedMode').textContent=snap?.mode??'—';$('fullCheck').textContent=date(snap?.lastFullAt);$('apiCount').textContent=String(stats.requests??0);$('retryCount').textContent=String(stats.retries??0);
  $('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'No manual pause';
- const p=j.paperStats??{},a=j.adaptivePaperStats??{},pa=j.priceActionPaperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nAdaptive only: ${a.completed??0} completed · ${a.wins??0} wins · Net ${Number(a.net??0).toFixed(2)}R\nPrice Action mode: ${pa.completed??0} completed · ${pa.wins??0} wins · Net ${Number(pa.net??0).toFixed(2)}R`;
+ const p=j.paperStats??{},a=j.adaptivePaperStats??{},pa=j.priceActionPaperStats??{},rp=j.responsivePaperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nAdaptive only: ${a.completed??0} completed · ${a.wins??0} wins · Net ${Number(a.net??0).toFixed(2)}R\nPrice Action mode: ${pa.completed??0} completed · ${pa.wins??0} wins · Net ${Number(pa.net??0).toFixed(2)}R\nResponsive mode: ${rp.completed??0} completed · ${rp.wins??0} wins · Net ${Number(rp.net??0).toFixed(2)}R`;
  $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+(t.mode??'Legacy')+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
  $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
@@ -84,14 +114,14 @@ function paintClock(){
  $('phoneStatus').textContent=busy?'Checking…':!canAuthenticate()?'Password required':authBlocked?'Access rejected':phoneError?'Retry pending / unavailable':lastFetchAt?'Last retrieved '+date(lastFetchAt):'Ready';
 }
 function expireMarket(){
- if(current){expiredDecision={at:current.at,hadCandidate:!!current.plan};current=null;}
+ if(current){expiredDecision={at:current.at,hadCandidate:!!current.plan,direction:current.marketDirection??current.bias?.['5m']};current=null;}
  if(!expiredDecision)return;
  const now=Date.now(),nextAt=lastServer?.nextAt;
  const state=waitingState(now,nextAt,expiredDecision.hadCandidate);
- if(expiredDecision.shown===state)return;expiredDecision.shown=state;
+ if(expiredDecision.shown===state)return;expiredDecision.shown=state;paintDirection(expiredDecision.direction,true);
  $('signal').textContent=state;$('signal').className='pill';
  $('marketnote').textContent=(state==='SCAN DELAY'?'Expected scan window overdue. No current decision. Check Health.':state==='EXPIRED'?'Previous candidate expired. No current entry.': 'Between scheduled scans · previous analysis only.')+' Next window '+date(nextAt)+'.';
- $('plan').textContent='';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';
+ $('plan').textContent='';paintEntry(null);$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('quoteResult').textContent='No fresh demo candidate.';
  $('opportunities').replaceChildren();$('checks').replaceChildren();$('score').textContent='— / 100';$('meter').value=0;$('details').textContent='Previous analysis expired. Await next validated scan.';
  // Keep the chart visibly historical, never present a stale price as a quote.
  if(!$('structureStatus').textContent.startsWith('Historical'))$('structureStatus').textContent='Historical · '+$('structureStatus').textContent;
@@ -107,25 +137,25 @@ function scheduleScan(failed=false){
 }
 async function refresh(){
  if(busy)return;
- if(!canAuthenticate()){ $('marketnote').textContent='Enter your private access or push password, then refresh.';paintClock();return; }
+ if(!canAuthenticate()){ $('loginDrawer').open=true;$('marketnote').textContent='Enter your private access or push password, then refresh.';paintClock();return; }
  clearTimeout(timer);timer=null;pollAt=null;
  if(current&&isExpired(current.at,Date.now()))expireMarket();
  busy=true;fetchingToken=credentials();$('refresh').disabled=true;$('marketnote').textContent='Checking shared scanner…';paintClock();
  let failed=false;
  try{
   const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
-  if(r.status===401||r.status===403){authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
+  if(r.status===401||r.status===403){$('loginDrawer').open=true;authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
   if(!r.ok)throw Error(j.error||'Server error');
-  if(j.version!==8||j.revision!=='8.3')throw Error('Deploy all SNOWRAIN V8.3 files, including the Netlify backend.');
+  if(j.version!==8||j.revision!=='8.5')throw Error('Deploy all SNOWRAIN LITE V8.5 files, including the Netlify backend.');
   phoneError=null;authBlocked=false;lastFetchAt=Date.now();
-  if(j.sessionRemembered){remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
+  if(j.sessionRemembered){$('loginDrawer').open=false;remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
   raw=j.snapshot?.candles??null;renderDiagnostics(j);
   if(j.stage==='running'){clearMarket(j.status);$('signal').textContent='SCANNING';return;}
   const s=j.decision;
   if(!s){clearMarket(j.status);$('signal').textContent=j.status.startsWith('DATA')?'DATA HOLD':j.status.startsWith('PAUSED')?'PAUSED':j.status.includes('ERROR')?'SCAN ERROR':'WAIT';return;}
   render(s);
-  if(j.status.startsWith('PAUSED')){$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}
-  $('marketnote').textContent=j.status+' · '+s.regime+' · '+s.session+' · server '+(s.mode??j.mode??'unknown')+' mode';
+  if(j.status.startsWith('PAUSED')){paintDirection(s.marketDirection??s.bias?.['5m'],true);$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}
+  $('marketnote').textContent=simpleNote(s,j.status);
   if(j.status.startsWith('PAUSED')){current=null;return;}
   if(j.expired||isExpired(s.at,Date.now())){expireMarket();return;}
   if(s.watch&&!j.background&&(j.watches??[]).some(w=>w.id===s.watch.id&&w.delivery==='foreground only')&&s.watch.id!==get('snowrain-v82-last-watch','')){
@@ -151,34 +181,88 @@ setInterval(()=>{
  if(scanning&&!document.hidden&&canAuthenticate()&&!authBlocked&&!busy&&Number.isFinite(pollAt)&&Date.now()>pollAt+2000)void refresh();
 },1000);
 const fields=['initial','equity','daily','overall','used','other','riskPct','side','entry','stop','contract','cost','step'];const defaults=get('aurum-v4-prefs',{});for(const k of ['initial','contract','cost','step','riskPct'])if(defaults[k]!=null)$(k).value=defaults[k];
-for(const side of ['BUY','SELL'])$('manual'+side).onclick=()=>{$('side').value=side;$('entry').value='';$('stop').value='';$('newsClear').checked=false;invalidateRisk();$('risk').scrollIntoView({behavior:'smooth'});};
+for(const side of ['BUY','SELL'])$('manual'+side).onclick=()=>{$('side').value=side;$('entry').value='';$('stop').value='';$('newsClear').checked=false;invalidateRisk();$('advanced').open=true;$('risk').scrollIntoView({behavior:'smooth'});};
 function invalidateRisk(){riskResult=null;$('result').textContent='Inputs changed — calculate again.';}
 for(const k of [...fields,'newsClear'])$(k).addEventListener('input',invalidateRisk);
 $('brokerQuote').addEventListener('input',()=>{if(!current?.plan||isExpired(current.at,Date.now())){$('quoteResult').textContent='Candidate expired.';return;}const q=checkQuote(current.plan,current,Number($('brokerQuote').value));$('quoteResult').textContent=q.reason+(q.ok?' · drift '+fmt(q.drift)+' / max '+fmt(q.maxDrift):'');});
-$('usePlan').onclick=()=>{if(!current?.plan||isExpired(current.at,Date.now())){expireMarket();return;}const p=current.plan,quote=Number($('brokerQuote').value),q=checkQuote(p,current,quote);$('quoteResult').textContent=q.reason;if(!q.ok)return;$('entry').value=quote;$('stop').value=p.stop;$('side').value=p.side;$('newsClear').checked=false;invalidateRisk();$('risk').scrollIntoView({behavior:'smooth'});};
+$('usePlan').onclick=()=>{if(!current?.plan||isExpired(current.at,Date.now())){expireMarket();return;}const p=current.plan,quote=Number($('brokerQuote').value),q=checkQuote(p,current,quote);$('quoteResult').textContent=q.reason;if(!q.ok)return;$('entry').value=quote;$('stop').value=p.stop;$('side').value=p.side;$('newsClear').checked=false;invalidateRisk();$('advanced').open=true;$('risk').scrollIntoView({behavior:'smooth'});};
 $('calc').onclick=()=>{try{const values=Object.fromEntries(fields.map(k=>[k,$(k).value]));const s=size({...values,newsClear:$('newsClear').checked});riskResult=s;$('result').textContent=`Lot size: ${s.lots}\nStop distance: ${fmt(s.distance)} USD/oz\nEstimated loss at SL: ${money(s.loss)}\nMaximum budget: ${money(s.budget)}\nTP1 (1R): ${fmt(s.targets[0])}\nTP2 (2R): ${fmt(s.targets[1])}\nTP3 (3R): ${fmt(s.targets[2])}\nTargets exclude costs. Slippage can increase losses.`;put('aurum-v4-prefs',Object.fromEntries(['initial','contract','cost','step','riskPct'].map(k=>[k,values[k]])));}catch(e){riskResult=null;$('result').textContent='BLOCKED — '+e.message;}};
 function runReplay(history){const b=replay(history,Date.now(),mode.value,Number($('replayCost').value),Number($('replayDelay').value));$('testout').textContent=`Mode: ${b.mode} · assumed data delay: ${b.delay}s\nEligible: ${b.eligible} · data holds: ${b.reason.hold}\nCandidates: ${b.candidates} · skipped fills: ${b.reason.skipped}\nCompleted: ${b.completed} · wins: ${b.wins}\nNet: ${b.net.toFixed(2)}R · drawdown: ${b.drawdown.toFixed(2)}R\nUnresolved: ${b.unresolved} · no setup: ${b.reason.noSetup}\n${b.trades.map(t=>new Date(t.at).toLocaleString()+' · '+t.side+' · '+t.strategy+' · '+t.r.toFixed(2)+'R').join('\n')}\nIllustrative only. Provider arrival and executable broker prices are not recorded.`;}
 $('test').onclick=()=>{try{if(!raw)throw Error('Load market data');runReplay(raw);}catch(e){$('testout').textContent=e.message;}};
 let journal=get('aurum-v4-journal',[]);if(!Array.isArray(journal))journal=[];function showJournal(){const e=$('journal');e.replaceChildren();const stats=document.createElement('p');stats.textContent=`${journal.length} trades · Net ${journal.reduce((s,x)=>s+x.r,0).toFixed(2)}R`;e.append(stats);for(const item of journal.slice(-10).reverse()){const p=document.createElement('div');p.className='jr';p.textContent=`${new Date(item.time).toLocaleString()} · ${item.r}R · ${item.note}`;e.append(p);}}showJournal();$('save').onclick=()=>{const r=Number($('journalR').value);if(!$('journalR').value||!Number.isFinite(r)||Math.abs(r)>100){alert('Enter a valid result in R');return;}const next=[...journal,{time:Date.now(),r,note:$('journalNote').value}];if(!put('aurum-v4-journal',next)){alert('Device storage unavailable');return;}journal=next;$('journalR').value='';$('journalNote').value='';showJournal();};$('export').onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(journal,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='aurum-v4-journal.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 $('notify').onclick=async()=>{try{if(!('Notification' in window)||!reg)throw Error('Install on Home Screen, then reopen the app and retry.');if(await Notification.requestPermission()!=='granted')throw Error('Permission not granted');await reg.showNotification('SNOWRAIN',{body:'Local notification test successful.',icon:'icon.png'});$('notifyStatus').textContent='Local alert test sent. If server push is enabled, it handles candidate notifications instead.';}catch(e){$('notifyStatus').textContent=e.message;}};
 
-// Private single-device server push control; password is never written to local storage.
+// Private single-device Web Push controls. Verify the current Home Screen
+// registration, not merely the existence of a server-side subscription.
 const pushInfo=$('pushInfo');let pushBusy=false;
 async function pushAPI(action,subscription){const token=$('pushToken').value.trim();if(token.length<24)throw Error('Enter your private Netlify push password (24+ characters).');const r=await fetch('/.netlify/functions/push',{method:action?'POST':'GET',headers:{'x-aurum-push-token':token,'Content-Type':'application/json'},...(action?{body:JSON.stringify({action,subscription})}:{}),cache:'no-store',signal:AbortSignal.timeout(20000)});const j=await r.json();if(!r.ok)throw Error(j.error||'Push service error');return j;}
 const decodeKey=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4)),c=>c.charCodeAt(0));
+const installed=()=>!!(navigator.standalone||typeof matchMedia==='function'&&matchMedia('(display-mode: standalone)').matches);
+function assertInstalled(){
+ if(!installed())throw Error('Open SNOWRAIN from the iPhone Home Screen icon, not Safari or Netlify Preview. Add to Home Screen first if needed.');
+ if(!('Notification' in window)||!('serviceWorker' in navigator))throw Error('Web Push is unavailable in this window.');
+}
+const fingerprint=async sub=>{
+ if(!sub)return null;const j=sub.toJSON(),data=new TextEncoder().encode(JSON.stringify([j.endpoint,j.keys?.p256dh,j.keys?.auth]));
+ const digest=await crypto.subtle.digest('SHA-256',data);return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
+};
 async function pushAction(fn){if(pushBusy)return;pushBusy=true;try{await fn();}catch(e){pushInfo.textContent=e.message;}finally{pushBusy=false;}}
 let preparedKey=null,preparedReg=null,preparedSub=null,preparedToken='';
-$('pushToken').addEventListener('input',()=>{preparedKey=null;preparedReg=null;preparedSub=null;preparedToken='';$('pushEnable').disabled=true;});
-$('pushEnable').disabled=true; $('pushEnable').onclick=()=>pushAction(async()=>{if(!('Notification' in window)||!('serviceWorker' in navigator)||!(navigator.standalone||matchMedia('(display-mode: standalone)').matches))throw Error('Open SNOWRAIN from your iPhone Home Screen first.');if(!preparedKey||!preparedReg||preparedToken!==$('pushToken').value.trim())throw Error('Tap Check status first, then Enable background alerts.');
- // Call subscribe directly within the button gesture; WebKit may prompt for permission.
- const sub=preparedSub||await preparedReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:preparedKey});await pushAPI('subscribe',sub.toJSON());pushInfo.textContent='Background subscribed. Tap Send server test; confirm it arrives. The next scheduled scan will appear in history.';if(scanning)refresh();});
-$('pushDisable').onclick=()=>pushAction(async()=>{await pushAPI('disable');const ready=await navigator.serviceWorker.getRegistration();const sub=await ready?.pushManager.getSubscription();if(sub)await sub.unsubscribe();pushInfo.textContent='Background scanner disabled.';});
-$('pushTest').onclick=()=>pushAction(async()=>{await pushAPI('test');pushInfo.textContent='Push service accepted test. Confirm the notification appears on your iPhone.';});
-$('pushStatus').onclick=()=>pushAction(async()=>{const j=await pushAPI();preparedKey=decodeKey(j.publicKey);preparedReg=await navigator.serviceWorker.getRegistration();preparedToken=$('pushToken').value.trim();if(!preparedReg?.active)throw Error('Service worker not active yet. Reopen the installed app and retry.');preparedSub=await preparedReg.pushManager.getSubscription();$('pushEnable').disabled=false;pushInfo.textContent=(j.enabled?'Push subscription saved (confirm delivery with test)':'No push subscription')+(j.status?' · '+new Date(j.status.at).toLocaleString()+' · '+j.status.message:'')+(j.scan?' · Last scan '+date(j.scan.at)+' · '+j.scan.status:' · No recorded scan');});
+function clearPrepared(){preparedKey=null;preparedReg=null;preparedSub=null;preparedToken='';$('pushEnable').disabled=true;}
+$('pushToken').addEventListener('input',()=>{clearPrepared();pushInfo.textContent='Tap Check status first to unlock Enable background alerts.';});
+$('pushEnable').disabled=true;
+async function checkPush(){
+ assertInstalled();
+ const j=await pushAPI();if(!Object.hasOwn(j,'device'))throw Error('Deploy the updated push function too.');
+ preparedKey=decodeKey(j.publicKey);preparedReg=await navigator.serviceWorker.getRegistration();preparedToken=$('pushToken').value.trim();
+ if(!preparedReg?.active)throw Error('Service worker not active yet. Reopen the installed app and retry.');
+ preparedSub=await preparedReg.pushManager.getSubscription();
+ const local=await fingerprint(preparedSub),same=!!local&&local===j.device;
+ $('pushEnable').disabled=Notification.permission==='denied';
+ const lines=[same?'This iPhone matches the server registration.':j.enabled?'Server is registered to a different or old subscription. Tap Enable background alerts to register this iPhone.':'No valid server registration. Tap Enable background alerts.',
+ 'iPhone permission: '+Notification.permission];
+ if(Notification.permission==='denied')lines.push('Allow SNOWRAIN notifications in iPhone Settings, then reopen the Home Screen app.');
+ if(j.lastAttempt)lines.push('Last push ('+j.lastAttempt.kind+'): '+date(j.lastAttempt.at)+' · '+(j.lastAttempt.status?'HTTP '+j.lastAttempt.status+' · ':'')+j.lastAttempt.message);
+ if(j.backgroundTest)lines.push('Closed-app test: '+j.backgroundTest.stage+' · '+j.backgroundTest.message);
+ if(j.scan)lines.push('Last scan '+date(j.scan.at)+' · '+j.scan.status);
+ pushInfo.textContent=lines.join('\n');
+}
+$('pushEnable').onclick=()=>pushAction(async()=>{
+ assertInstalled();
+ if(!preparedKey||!preparedReg||preparedToken!==$('pushToken').value.trim())throw Error('Tap Check status first, then Enable background alerts.');
+ if(Notification.permission==='denied')throw Error('Allow SNOWRAIN notifications in iPhone Settings first.');
+ // The actual subscribe call takes place directly on a button gesture.
+ if(preparedSub?.options?.applicationServerKey){
+  const old=new Uint8Array(preparedSub.options.applicationServerKey);
+  if(old.length!==preparedKey.length||old.some((x,i)=>x!==preparedKey[i]))throw Error('This subscription uses an old key. Tap Reset this iPhone subscription, then Enable.');
+ }
+ const sub=preparedSub||await preparedReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:preparedKey});
+ await pushAPI('subscribe',sub.toJSON());preparedSub=sub;
+ pushInfo.textContent='This iPhone is registered. Tap Send server test, then Queue closed-app test to verify that you receive alerts while SNOWRAIN is closed.';
+ if(scanning)refresh();
+});
+$('pushReset').onclick=()=>pushAction(async()=>{
+ assertInstalled();
+ const ready=await navigator.serviceWorker.getRegistration(),sub=await ready?.pushManager.getSubscription();
+ if(sub&&!await sub.unsubscribe())throw Error('Could not reset this subscription. Reopen the app and try again.');
+ clearPrepared();await checkPush();
+ pushInfo.textContent='Local subscription reset. Tap Enable background alerts to reconnect this iPhone. No change to API key or password.';
+});
+$('pushDisable').onclick=()=>pushAction(async()=>{assertInstalled();await pushAPI('disable');const ready=await navigator.serviceWorker.getRegistration(),sub=await ready?.pushManager.getSubscription();if(sub)await sub.unsubscribe();clearPrepared();pushInfo.textContent='Background scanner disabled.';});
+async function localSubscription(){
+ assertInstalled();
+ if(Notification.permission!=='granted')throw Error('Enable notifications first.');
+ const r=await navigator.serviceWorker.getRegistration(),sub=await r?.pushManager.getSubscription();
+ if(!sub)throw Error('This iPhone has no active subscription. Check status and Enable background alerts.');
+ return sub.toJSON();
+}
+$('pushTest').onclick=()=>pushAction(async()=>{await pushAPI('test',await localSubscription());pushInfo.textContent='Push service accepted the immediate test. Confirm that it actually appears on your iPhone.';});
+$('pushClosedTest').onclick=()=>pushAction(async()=>{const j=await pushAPI('background-test',await localSubscription());pushInfo.textContent=j.job?.message??'Queued. Close the app and wait for the next scheduled server check.';});
+$('pushStatus').onclick=()=>pushAction(checkPush);
 
 $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!f)return;if(f.size>20*1024*1024)throw Error('History file exceeds 20 MB');const j=JSON.parse(await f.text());runReplay(j.candles??j);}catch(e){$('testout').textContent='Import failed — '+e.message;}};
 
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
-$('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
-$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:8,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
+$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:8,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};

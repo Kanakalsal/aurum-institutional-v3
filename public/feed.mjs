@@ -1,7 +1,7 @@
 // Derive only fully closed intervals from contiguous complete child candles.
 // Never estimate missing prices; compare provider bars with exact aggregation.
-import {TF,closeTime} from './engine.mjs?v=83';
-import {weeklyOpen} from './quality.mjs?v=83';
+import {TF,closeTime} from './engine.mjs?v=85';
+import {weeklyOpen} from './quality.mjs?v=85';
 const dt=x=>Date.parse(x.time), keys=['open','high','low','close'];
 export function reconcile(raw,now){
  const candles=Object.fromEntries(Object.keys(TF).map(k=>[k,(raw[k]??[]).slice()])), audit={};

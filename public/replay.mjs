@@ -1,7 +1,7 @@
 // Live-paced historical research: not a forecast. No historical feed-arrival or bid/ask data;
 // the delay setting is a sensitivity assumption applied to all timeframe closes.
-import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=83';
-import {reconcile} from './feed.mjs?v=83';
+import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=85';
+import {reconcile} from './feed.mjs?v=85';
 const ms=60000,dt=x=>Date.parse(x.time);
 export function replay(raw,now,mode,cost=.3,delay=0){
  if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');
@@ -20,7 +20,7 @@ export function replay(raw,now,mode,cost=.3,delay=0){
   const p=s.plan,d=p.side==='BUY'?1:-1;seen.add(p.id);candidates++;
   const idx=lookup.get(Math.ceil(at/ms)*ms);if(idx===undefined){reason.skipped++;continue;}
   const entry=minute[idx].open,risk=(entry-p.stop)*d;
-  if(risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){reason.skipped++;skipUntil=at+15*ms;continue;}
+  if(risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){reason.skipped++;skipUntil=at;continue;}
   const tp=entry+d*risk*2;let r=null,j=idx;
   for(;j<Math.min(idx+120,minute.length);j++){
    const x=minute[j];if(j>idx&&dt(x)!==closeTime(minute[j-1],'1m'))break;
@@ -29,7 +29,7 @@ export function replay(raw,now,mode,cost=.3,delay=0){
    if(d===1?x.high>=tp:x.low<=tp){r=2;break;}
   }
   if(r===null){if(j<idx+120){unresolved++;break;}j--;r=(minute[j].close-entry)*d/risk;}
-  skipUntil=closeTime(minute[j],'1m')+15*ms;trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});
+  skipUntil=closeTime(minute[j],'1m');trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});
  }
  let net=0,peak=0,drawdown=0,gain=0,loss=0;
  for(const t of trades){net+=t.r;peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);if(t.r>=0)gain+=t.r;else loss-=t.r;}

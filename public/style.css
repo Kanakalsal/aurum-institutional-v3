@@ -7,3 +7,38 @@ body{background:radial-gradient(ellipse at top,#192b3a 0,#080d14 42%);min-height
 .compact-status{margin:8px 0}.compact-status strong{font-variant-numeric:tabular-nums}.fvg-toggle{margin-top:12px}.fvg-toggle input{accent-color:#9ec6f3}.pressure-track{height:10px;border-radius:8px;background:#263747;overflow:hidden;position:relative;margin:10px 0}.pressure-track:after{content:"";position:absolute;left:50%;top:0;bottom:0;border-left:1px solid #fff9}#pressureFill{position:absolute;height:100%;left:50%;width:0;background:#63ddb0}.pill{white-space:normal;text-align:center;max-width:46%;word-break:normal}.compact-status small{font-size:11px}#marketnote{margin-bottom:8px}
 
 .login-row{display:flex;gap:10px;align-items:center;justify-content:space-between}.login-row button{width:auto;font-size:12px;min-height:36px;padding:6px 10px}.login-row small{flex:1}
+
+/* LITE: the signal and its prices take precedence. All original tools remain in drawers. */
+:root{--bg:#0b1118;--card:#111c28;--line:#263748;--muted:#9eafc0;--gold:#dce6f0}
+body{background:radial-gradient(ellipse at top,#172b3b 0,#0b1118 44%);}
+header,main,footer{max-width:640px;padding:16px}
+header{padding-bottom:5px}
+.brand{font-size:clamp(23px,5.8vw,31px);letter-spacing:2.4px;color:#e7f0f8;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.brand span{font-size:11px;border:1px solid #46627b;color:#afcde8;border-radius:999px;padding:6px 10px}
+header nav{display:flex;justify-content:space-between;gap:8px}
+header nav a{font-weight:650;padding:7px 0;font-size:13px;color:#aec0d1}
+section{padding:16px;border-radius:16px}
+#desk .price{font-size:clamp(30px,8vw,44px);line-height:1.14;margin-top:6px}
+#signal{font-size:clamp(14px,4vw,20px);font-weight:800;letter-spacing:.3px;text-align:center;max-width:45%;white-space:normal;line-height:1.2;padding:12px}
+#signal.buy{background:#123a2d;color:#70e8b1}
+#signal.sell{background:#412634;color:#ff9fa8}
+.direction-row{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin:16px 0 8px;color:var(--muted)}
+.direction-row strong{font-size:12px;letter-spacing:.4px;text-align:right}
+.trade-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:16px}
+.trade-heading h2{margin:0;font-size:16px}
+.trade-heading small{text-align:right}
+.entry-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin:10px 0 14px}
+.entry-grid>div{grid-column:span 3;padding:12px 10px;background:#09141e;border:1px solid var(--line);border-radius:10px;min-width:0}
+.entry-grid>.target{grid-column:span 2;padding:11px 7px}
+.entry-grid small{font-size:11px;margin-bottom:6px}
+.entry-grid strong{font-size:clamp(17px,5vw,23px);font-weight:750;letter-spacing:-.6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.entry-grid>.stop strong{color:#ff9fa8}
+.entry-grid>.target strong{color:#70e8b1;font-size:clamp(15px,4.3vw,20px)}
+.entry-grid.inactive strong{color:var(--muted)}
+#marketnote{margin:8px 0;font-size:13px}
+#lastCandidate h2,#connections h2{font-size:18px;margin-bottom:6px}
+#latestSignal{font-variant-numeric:tabular-nums;margin:8px 0;line-height:1.65}
+.connection-drawer,.advanced-drawer{border:1px solid var(--line);border-radius:10px;margin:12px 0;background:#0d1722;padding:10px}
+.connection-drawer summary,.advanced-drawer summary{cursor:pointer;font-weight:650;font-size:14px;color:#d3e0ed;padding:5px 0}
+.advanced-drawer>section{margin:10px 0 0;box-shadow:none;padding:13px}
+.sr-only{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

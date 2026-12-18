@@ -1,5 +1,5 @@
-import {cleanRows,checkRecent} from './quality.mjs?v=83';
-import {structure,contiguousTail} from './structure.mjs?v=83';
+import {cleanRows,checkRecent} from './quality.mjs?v=85';
+import {structure,contiguousTail} from './structure.mjs?v=85';
 export const TF={'1m':1,'5m':5,'15m':15,'1h':60,'4h':240};
 const hi=a=>Math.max(...a.map(x=>x.high)),lo=a=>Math.min(...a.map(x=>x.low)),mean=a=>a.reduce((s,x)=>s+x,0)/a.length;
 export const closeTime=(x,tf)=>Date.parse(x.time)+TF[tf]*60000;
@@ -71,7 +71,7 @@ export function strictAMD(raw,now=Date.now()){
 }
 export function size(v){const required=['initial','equity','daily','overall','used','other','entry','stop','contract','cost','step','riskPct'];for(const k of required)if(v[k]===''||v[k]==null||!Number.isFinite(Number(v[k]))||Number(v[k])<0)throw Error('Enter valid '+k);const q=Object.fromEntries(required.map(k=>[k,+v[k]]));const {initial,equity,daily,overall,used,other,entry,stop,contract,cost,step,riskPct}=q;const dir=v.side==='BUY'?1:v.side==='SELL'?-1:0;if(!dir||Math.min(initial,equity,entry,stop,contract,step,riskPct)<=0||riskPct>.5||(entry-stop)*dir<=0)throw Error('Check side, stop, contract and risk (maximum 0.5%)');if(!v.newsClear)throw Error('Confirm news and account restrictions first');const d=Math.abs(entry-stop);const budget=Math.max(0,Math.min(equity*riskPct/100,initial*.01-used,daily,overall)-other);const unit=d*contract+cost;const lots=Math.floor((budget/unit+1e-10)/step)*step;if(lots<step||lots*unit>budget+1e-7)throw Error('Insufficient risk budget for minimum lot');return {lots:+lots.toFixed(8),budget,loss:lots*unit,distance:d,targets:[1,2,3].map(r=>+(entry+dir*d*r).toFixed(2))};}
 // V6 research hypotheses: candle proxies, not institutional order flow.
-export const MODES=['Conservative','Balanced','Aggressive','Adaptive','Price Action'];
+export const MODES=['Conservative','Balanced','Aggressive','Adaptive','Price Action','Responsive'];
 const check=(name,ok,weight)=>({name,ok:!!ok,weight});
 const extreme=(a,d)=>d===1?hi(a):lo(a), opposite=(a,d)=>d===1?lo(a):hi(a);
 const directional=(x,d)=>(x.close-x.open)*d;
@@ -124,7 +124,7 @@ function sessionPatterns(c,d,now,p){const m=c['5m'],x=m.at(-1),v=atr(m),l=clock(
 }
 const families={'BOS / momentum retest':'trend','Order block reclaim':'trend','EMA20 pullback':'trend','FVG mitigation':'trend','Inverse FVG / breaker proxy':'reversal','Liquidity sweep / CHoCH proxy':'reversal','Range sweep reversal':'range','Support / resistance bounce':'range','Fibonacci OTE pullback':'trend','London opening range retest':'trend','New York sweep reversal':'reversal','ICT Silver Bullet-style sweep + FVG':'reversal'};
 export function resolve(opportunities){const ready=opportunities.filter(o=>o.plan);const conflict=new Set(ready.map(o=>o.side)).size>1;return {conflict,best:ready[0]??opportunities[0],plan:conflict?null:ready[0]?.plan??null};}
-// V8.3: distinguish trend continuation from range/reversal. No score threshold
+// V8.4: distinguish trend continuation from range/reversal. No score threshold
 // substitutes for a confirmed closed pattern, fresh entry, stop or data gate.
 export function adaptiveContext(family,d,bias,aligned,regime){
  if(regime.volatile)return false;
@@ -166,7 +166,7 @@ export function selectWatch(opportunities,m,v,now,global,conflict,a=[],av=NaN){
  const w=possible[0],side=w.d===1?'BUY':'SELL';
  return {id:`watch:${w.kind}:${w.anchor}:${side}`,side,strategy:w.strategy,level:w.level,at:w.at,reason:w.reason};
 }
-// V8.3: additional closed-candle price-action hypotheses. These are
+// V8.4: additional closed-candle price-action hypotheses. These are
 // technical demo candidates, not a calibrated likelihood of success.
 const PA_NAMES=['PA momentum breakout / breakdown','PA pullback engulfing','PA sweep / rejection'];
 export function priceActionSetups(m,d,v){
@@ -211,18 +211,18 @@ export function priceActionLevels(c,plan){
  }
  return levels.sort((a,b)=>(a.price-b.price)*d).filter((p,i,a)=>i===0||Math.abs(p.price-a[i-1].price)>.02).slice(0,3);
 }
-export function priceActionOpportunities(c,base,regime,global,now){
+export function priceActionOpportunities(c,base,regime,global,now,responsive=false){
  const m=c['5m'],x=m.at(-1),v=base.atr5,av=base.atr15,at=closeTime(x,'5m'),out=[];
  for(const d of [1,-1]){
   const side=d===1?'BUY':'SELL',setups=priceActionSetups(m,d,v);
   for(const name of PA_NAMES){
-   const setup=setups[name],context=priceActionContext(name,d,base.bias,regime);
+   const setup=setups[name],context=priceActionContext(name,d,base.bias,regime)||responsive&&responsiveContext(name,d,base.bias,shortDirection(m,v),regime);
    const stop=setup?(d===1?Math.floor((setup.ref-Math.max(.1,v*.2))*100)/100:Math.ceil((setup.ref+Math.max(.1,v*.2))*100)/100):NaN;
    const dist=(base.price-stop)*d;
    const since=c['1m'].filter(z=>dt(z)>=at);
    const holds=!!setup&&!since.some(z=>(z.close-setup.level)*d<0||(opposite([z],d)-stop)*d<=0);
    const fresh=!!setup&&now-at<=330000&&Math.abs(base.price-x.close)<=v*.25&&(base.price-setup.level)*d>=0&&holds;
-   const checks=[check('15m / 5m price-action context; no opposing 1h',context,30),check('Closed price-action confirmation',setup,35),check('Fresh non-chasing entry',fresh,15),check('Structural stop within volatility limits',dist>=v*.5&&dist<=av*3,10),check('Session / data / volatility gate',global,10)];
+   const checks=[check(responsive?'5m / 15m responsive price-action context':'15m / 5m price-action context; no opposing 1h',context,30),check('Closed price-action confirmation',setup,35),check('Fresh non-chasing entry',fresh,15),check('Structural stop within volatility limits',dist>=v*.5&&dist<=av*3,10),check('Session / data / volatility gate',global,10)];
    const ready=checks.every(z=>z.ok),score=checks.reduce((n,z)=>n+(z.ok?z.weight:0),0);
    const plan=ready?{side,entry:base.price,stop,targets:[1,2,3].map(r=>+(base.price+d*dist*r).toFixed(2)),id:`v83:${name}:${setup.anchor}:${side}`,strategy:name,level:setup.level,confirmationAt:at}:null;
    out.push({name,side,score,checks,setup:setup??null,plan,developing:!!setup&&context,reason:ready?'Closed price-action rules met; demo candidate only':checks.filter(z=>!z.ok).map(z=>z.name).join('; ')});
@@ -230,37 +230,61 @@ export function priceActionOpportunities(c,base,regime,global,now){
  }
  return out;
 }
+// Intraday observation for display and the additional Responsive context.
+// Price Action replay preserves the original rules for comparison.
+export function shortDirection(rows,volatility){
+ if(rows.length<22||!(volatility>0))return 0;
+ const fast=ema(rows,9),slow=ema(rows,21),last=rows.at(-1).close;
+ const move=last-rows.at(-4).close;
+ return fast>slow&&last>fast&&move>=volatility*.15?1:
+        fast<slow&&last<fast&&move<=-volatility*.15?-1:0;
+}
+// Only the three PA patterns gain this alternate context in Responsive mode.
+// The other 26 checks and all fresh-entry/data/stop gates remain unchanged.
+export function responsiveContext(name,d,bias,local,regime){
+ if(regime.volatile||bias['15m']===-d)return false;
+ return name===PA_NAMES[2]?(local===d||local===0&&bias['15m']===d):local===d;
+}
 export function analyse(raw,now=Date.now(),mode='Conservative'){
- if(!MODES.includes(mode))throw Error('Unknown research mode');const base=strictAMD(raw,now),c=closed(raw,now),m=c['5m'],x=m.at(-1),v=base.atr5,av=base.atr15,initialRegime=regimeOf(c),regime=['Adaptive','Price Action'].includes(mode)?adaptiveRegime(c,initialRegime):initialRegime,sess=base.session;
+ if(!MODES.includes(mode))throw Error('Unknown research mode');const base=strictAMD(raw,now),c=closed(raw,now),m=c['5m'],x=m.at(-1),v=base.atr5,av=base.atr15,initialRegime=regimeOf(c),regime=['Adaptive','Price Action','Responsive'].includes(mode)?adaptiveRegime(c,initialRegime):initialRegime,sess=base.session;
  const aligned=(tf,d)=>trend(c[tf])===d&&trend(c[tf].slice(0,-1))===d;
  const global=consecutive(m,'5m',16)&&consecutive(c['15m'],'15m',17)&&consecutive(c['1m'],'1m',3)&&new Date(now).getUTCDay()>0&&new Date(now).getUTCDay()<6&&sess!=='Outside preferred window'&&!regime.volatile;
  const opportunities=base.opportunities.map(o=>{const checks=o.checks.map(z=>z.name==='Session and continuous data'?{...z,name:'Session / data / volatility gate',ok:z.ok&&global}:z);return {...o,checks,score:checks.reduce((n,z)=>n+(z.ok?z.weight:0),0),plan:global?o.plan:null,reason:global?o.reason:'Global volatility, session or continuity gate'};});
  for(const d of [1,-1]){const side=d===1?'BUY':'SELL',p=patterns(c,d),all={...p,...sessionPatterns(c,d,now,p)};
  for(const [name,family] of Object.entries(families)){const setup=all[name],higher=aligned('4h',d)&&aligned('1h',d)&&aligned('15m',d),noOpp=![base.bias['4h'],base.bias['1h']].includes(-d),lowTrend=aligned('15m',d)&&aligned('5m',d);
- const context=['Adaptive','Price Action'].includes(mode)?adaptiveContext(family,d,base.bias,aligned,regime):family==='trend'?(mode==='Conservative'?higher:mode==='Balanced'?noOpp&&aligned('1h',d)&&lowTrend:noOpp&&lowTrend):family==='range'?regime.name==='RANGE'&&mode!=='Conservative':mode!=='Conservative'&&noOpp&&lowTrend&&(mode==='Aggressive'||aligned('1h',d));
+ const context=['Adaptive','Price Action','Responsive'].includes(mode)?adaptiveContext(family,d,base.bias,aligned,regime):family==='trend'?(mode==='Conservative'?higher:mode==='Balanced'?noOpp&&aligned('1h',d)&&lowTrend:noOpp&&lowTrend):family==='range'?regime.name==='RANGE'&&mode!=='Conservative':mode!=='Conservative'&&noOpp&&lowTrend&&(mode==='Aggressive'||aligned('1h',d));
  const stop=setup?(d===1?Math.floor((setup.ref-Math.max(.1,v*.2))*100)/100:Math.ceil((setup.ref+Math.max(.1,v*.2))*100)/100):NaN,dist=(base.price-stop)*d;
  const fresh=!!setup&&now-closeTime(x,'5m')<=330000&&Math.abs(base.price-x.close)<=v*(mode==='Aggressive'?.35:.25)&&(base.price-setup.level)*d>=0;
  const checks=[check('Regime / mode alignment',context,30),check('Closed pattern and retest',setup,35),check('Fresh non-chasing entry',fresh,15),check('Structural stop within volatility limits',dist>=v*.5&&dist<=av*3,10),check('Session / data / volatility gate',global,10)];const score=checks.reduce((s,z)=>s+(z.ok?z.weight:0),0),ready=checks.every(z=>z.ok);
  const plan=ready?{side,entry:base.price,stop,targets:[1,2,3].map(r=>+(base.price+d*dist*r).toFixed(2)),id:`v6:${name}:${setup.anchor}:${side}`,strategy:name,level:setup.level,confirmationAt:closeTime(x,'5m')}:null;
  opportunities.push({name,side,score,checks,plan,setup:setup??null,developing:!!setup&&context,reason:ready?'Technical rules met; demo only':checks.filter(z=>!z.ok).map(z=>z.name).join('; ')});
  }}
- if(mode==='Price Action')opportunities.push(...priceActionOpportunities(c,base,regime,global,now));
+ if(['Price Action','Responsive'].includes(mode))opportunities.push(...priceActionOpportunities(c,base,regime,global,now,mode==='Responsive'));
  opportunities.sort((a,b)=>Number(!!b.plan)-Number(!!a.plan)||b.score-a.score||a.name.localeCompare(b.name));const {best,plan,conflict}=resolve(opportunities);
- if(mode==='Price Action'&&plan)plan.structureLevels=priceActionLevels(c,plan);
- const watch=['Adaptive','Price Action'].includes(mode)&&!plan?selectWatch(opportunities,m,v,now,global,conflict,c['15m'],av):null;
- return {...base,signal:plan?.side??'WAIT',candidate:plan?.side??watch?.side??(conflict?'WAIT':opportunities.find(o=>o.developing)?.side??'WAIT'),watch,plan,score:best.score,checks:best.checks,opportunities,observed:c['1m'],regime:regime.name,mode,reason:conflict?'Opposing qualified strategies — WAIT':plan?`${plan.strategy} · demo candidate; verify news, spread and risk`:watch?`${watch.side} watch — ${watch.reason}`:`WAIT — ${best.reason}`};
+ if(['Price Action','Responsive'].includes(mode)&&plan)plan.structureLevels=priceActionLevels(c,plan);
+ const watch=['Adaptive','Price Action','Responsive'].includes(mode)&&!plan?selectWatch(opportunities,m,v,now,global,conflict,c['15m'],av):null;
+ return {...base,marketDirection:shortDirection(m,v),signal:plan?.side??'WAIT',candidate:plan?.side??watch?.side??(conflict?'WAIT':opportunities.find(o=>o.developing)?.side??'WAIT'),watch,plan,score:best.score,checks:best.checks,opportunities,observed:c['1m'],regime:regime.name,mode,reason:conflict?'Opposing qualified strategies — WAIT':plan?`${plan.strategy} · demo candidate; verify news, spread and risk`:watch?`${watch.side} watch — ${watch.reason}`:`WAIT — ${best.reason}`};
 }
-// Persistent device-side candidate lock: a prior setup is tracked until stop/2R/expiry, then 15m cooldown.
-// No inference of actual account trades; missed data is not a valid reason to unlock early.
+// Keep one outstanding technical candidate until observed stop/2R or expiry.
+// V8.4: release immediately; legacy cooldown records also release on the next valid scan.
 export function guard(s,state,now=Date.now()){
  let lock=state&&typeof state==='object'&&['BUY','SELL'].includes(state.side)&&Number.isFinite(state.until)&&Number.isFinite(state.stop)&&Number.isFinite(state.target)?{...state}:null;
- const block=reason=>({snapshot:{...s,signal:'WAIT',plan:null,watch:null,candidate:'WAIT',reason},lock});
- if(lock){if(now>=lock.until){lock=null;}else{if(!lock.cooldown){const observed=(s.observed??[]).filter(x=>closeTime(x,'1m')>lock.at&&dt(x)>=lock.at);const d=lock.side==='BUY'?1:-1;const hit=observed.find(x=>d===1?x.low<=lock.stop||x.high>=lock.target:x.high>=lock.stop||x.low<=lock.target);if(hit){lock.cooldown=true;lock.until=Math.max(now+900000,closeTime(hit,'1m')+900000);}}if(lock.cooldown)return block('WAIT — 15-minute cooldown after observed stop/target');if(s.plan?.id===lock.id&&s.at===lock.snapshotAt&&s.plan.entry===lock.entry)return {snapshot:s,lock};return block(`WAIT — ${lock.side} candidate tracked until stop, 2R or expiry`);}}
- if(s.plan){const p=s.plan;lock={id:p.id,side:p.side,stop:p.stop,target:p.targets[1],at:now,snapshotAt:s.at,entry:p.entry,until:now+2*3600000,cooldown:false};}return {snapshot:s,lock};
+ if(lock&&(lock.cooldown||now>=lock.until))lock=null;
+ if(lock){
+  const observed=(s.observed??[]).filter(x=>closeTime(x,'1m')<=now&&closeTime(x,'1m')>lock.at&&dt(x)>=lock.at);
+  const d=lock.side==='BUY'?1:-1;
+  if(observed.some(x=>d===1?x.low<=lock.stop||x.high>=lock.target:x.high>=lock.stop||x.low<=lock.target))lock=null;
+ }
+ if(lock){
+  if(s.plan?.id===lock.id&&s.at===lock.snapshotAt&&s.plan.entry===lock.entry)return {snapshot:s,lock};
+  return {snapshot:{...s,signal:'WAIT',plan:null,watch:null,candidate:'WAIT',reason:`WAIT — ${lock.side} candidate tracked until stop, 2R or expiry`},lock};
+ }
+ if(s.plan){const p=s.plan;lock={id:p.id,side:p.side,stop:p.stop,target:p.targets[1],at:now,snapshotAt:s.at,entry:p.entry,until:now+2*3600000,cooldown:false};}
+ return {snapshot:s,lock};
 }
 export function backtest(raw,now=Date.now(),mode='Conservative',cost=.3){
  if(!Number.isFinite(cost)||cost<0)throw Error('Invalid round-trip cost');const c=closed(raw,now),m=c['5m'];let trades=[],skipUntil=0,eligible=0,candidates=0,skipped=0;const seen=new Set();let unresolved=0;
- for(let i=Math.max(55,m.length-350);i<m.length-1;i++){const at=closeTime(m[i],'5m');if(at<skipUntil)continue;let s;try{s=analyse(c,at,mode);eligible++;}catch{continue;}if(!s.plan||seen.has(s.plan.id))continue;const p=s.plan;seen.add(p.id);candidates++;const d=p.side==='BUY'?1:-1,entry=m[i+1].open,risk=(entry-p.stop)*d;if(dt(m[i+1])!==at||risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){skipped++;continue;}const tp=entry+d*risk*2;let r=null,j=i+1;for(;j<Math.min(i+25,m.length);j++){const x=m[j];if(j>i+1&&dt(x)!==closeTime(m[j-1],'5m'))break;if((x.open-p.stop)*d<=0){r=(x.open-entry)*d/risk;break;}if(d===1?x.low<=p.stop:x.high>=p.stop){r=-1;break;}if(d===1?x.high>=tp:x.low<=tp){r=2;break;}}if(r===null){if(j<i+25){unresolved++;break;}j--;r=(m[j].close-entry)*d/risk;}skipUntil=closeTime(m[j],'5m')+900000;trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});}
+ for(let i=Math.max(55,m.length-350);i<m.length-1;i++){const at=closeTime(m[i],'5m');if(at<skipUntil)continue;let s;try{s=analyse(c,at,mode);eligible++;}catch{continue;}if(!s.plan||seen.has(s.plan.id))continue;const p=s.plan;seen.add(p.id);candidates++;const d=p.side==='BUY'?1:-1,entry=m[i+1].open,risk=(entry-p.stop)*d;if(dt(m[i+1])!==at||risk<s.atr5*.5||risk>s.atr15*3||Math.abs(entry-p.entry)>s.atr5*.25||(entry-p.level)*d<0){skipped++;continue;}const tp=entry+d*risk*2;let r=null,j=i+1;for(;j<Math.min(i+25,m.length);j++){const x=m[j];if(j>i+1&&dt(x)!==closeTime(m[j-1],'5m'))break;if((x.open-p.stop)*d<=0){r=(x.open-entry)*d/risk;break;}if(d===1?x.low<=p.stop:x.high>=p.stop){r=-1;break;}if(d===1?x.high>=tp:x.low<=tp){r=2;break;}}if(r===null){if(j<i+25){unresolved++;break;}j--;r=(m[j].close-entry)*d/risk;}skipUntil=closeTime(m[j],'5m');trades.push({at,side:p.side,strategy:p.strategy,r:r-cost/risk});}
  let net=0,peak=0,drawdown=0,gain=0,loss=0;const byStrategy={};for(const t of trades){net+=t.r;peak=Math.max(peak,net);drawdown=Math.max(drawdown,peak-net);gain+=Math.max(0,t.r);loss+=Math.max(0,-t.r);const z=byStrategy[t.strategy]??={n:0,net:0,wins:0};z.n++;z.net+=t.r;z.wins+=Number(t.r>0);}return {eligible,candidates,skipped,unresolved,trades,net,wins:trades.filter(x=>x.r>0).length,drawdown,profitFactor:loss?gain/loss:null,byStrategy};
 }
 
@@ -275,7 +299,7 @@ export function displayStatus(s){
  if(s.reason?.includes('candidate tracked'))return 'TRACKING';
  if(s.reason?.includes('cooldown'))return 'COOLDOWN';
  if(s.watch)return s.watch.side+' WATCH';
- if(!['Adaptive','Price Action'].includes(s.mode)&&s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
+ if(!['Adaptive','Price Action','Responsive'].includes(s.mode)&&s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
  return 'WAIT';
 }
 export function checkQuote(plan,decision,quote){
