@@ -86,3 +86,53 @@ real Netlify deployment, real-time feed or iPhone push delivery has been
 established for V8.3. The release does not claim a daily signal count or
 profitable trading edge. The prior observed sample losses remain relevant
 limitations, not new-version performance. Use demo/forward research only.
+
+
+## V8.4 cooldown and background-alert diagnostics — 18 December 2026
+
+74 local automated checks passed. Earlier V8.3 synthetic tests are retained.
+Changes tested:
+- active lock ends on observed closed stop/2R or expiry; a different eligible
+  candidate can qualify immediately on the next scan, without old timed cooldown.
+  Legacy cooldown clears; duplicate candidate does not send or acquire a fresh lock.
+  An unfinished minute cannot release the lock early.
+- distinct watch IDs are no longer time-throttled; identical IDs still deduplicate.
+- current device registration fingerprint matches endpoint and encryption keys,
+  sanitized error codes identify expired/invalid subscriptions and service failure;
+- a closed-app test is queued for the scheduled server, claims once after
+  20 seconds, deduplicates, expires after ten minutes, cancels replaced devices,
+  and records failed delivery without exposing raw provider messages;
+- mock UI tests verify status before enable, mismatched/matched device, error
+  details, matching subscription sent with immediate and queued test requests,
+  and no stored private push password.
+
+The tests are local/mocked, not a live iPhone/APNs/Netlify delivery confirmation.
+The actual cause of the user's previous missing notifications is not established
+by these tests. Use the installed app, check registration, and verify actual
+immediate and queued background test receipt after deploy. V8.4 retains the
+five-minute price-action scan, active-candidate lock, session restrictions,
+risk calculator, feed quality checks, and manual safety pause. More frequent
+alerts do not constitute improved trading performance. No new live trade or
+profitability claims are made.
+
+
+## V8.5 Lite / Responsive update — 18 December 2026
+
+78 automated local regression checks passed, including prior V8.4 background
+registration/test and no-cooldown tests. Four new checks validate the observed
+direction display on mirrored data, all 32 live strategy checks, mirrored
+responsive breakout/breakdown qualification when the 1h context opposes
+(but the local 5m direction and non-opposing 15m permit it), and continued
+rejection of 15m opposition, drift and missing data. Mock UI checks also
+verify entry/stop/three target cards, clearing them on expiry/hold, historical
+direction labelling, last recorded signal values/notification status, and
+background device controls. HTML nesting and unique ids validated.
+
+A local Playwright mobile-size visual smoke test was attempted but Chromium's
+actual executable is unavailable in this workspace. Real iPhone UI and live
+Netlify deployment/push receipt still need validation. Test prices are
+synthetic, not live market recommendations, and no frequency or return
+guarantee is made. Responsive rules may lead to more qualifying setups,
+but may also produce more false signals. Earlier Price Action mode remains
+available for comparison replay. No live orders, actual account data or
+profitability validation are included.
