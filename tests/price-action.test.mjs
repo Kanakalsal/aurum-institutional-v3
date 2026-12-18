@@ -99,9 +99,30 @@ test('shared scanner uses V8.3 PA mode and sends numerical entry, stop and 3 tar
   record={data:structuredClone(data),etag:String(++etag)};return {modified:true,etag:record.etag};
  }};
  const d={clock:()=>now,snapshot:async()=>({candles:fixture('SELL')}),auditFeed:c=>({candles:c,audit:{},problems:[]}),getSubscription:async()=>({endpoint:'mock'}),send:async(_sub,p)=>pushes.push(p)};
- const j=await runShared(store,d);assert.equal(j.mode,'Price Action');assert.equal(j.decision.signal,'SELL');assert.equal(j.candidates[0].targets.length,3);assert.equal(j.candidates[0].strategy,key);
+ const j=await runShared(store,d);assert.equal(j.mode,'Responsive');assert.equal(j.decision.signal,'SELL');assert.equal(j.candidates[0].targets.length,3);assert.equal(j.candidates[0].strategy,key);
  assert.match(pushes[0].title,/SELL demo candidate/);
  const p=j.decision.plan;
  for(const value of [p.entry,p.stop,...p.targets])assert.ok(pushes[0].body.includes(value.toFixed(2)));
  await runShared(store,d);assert.equal(pushes.length,1);
+});
+
+test('Lite direction observation is rising or falling with mirrored fixtures; all 32 live checks remain',()=>{
+ for(const side of ['BUY','SELL']){
+  const s=analyse(fixture(side),now,'Price Action');
+  assert.equal(s.marketDirection,sign(side));
+  assert.equal(s.opportunities.length,32);
+  assert.equal(s.signal,side);
+ }
+});
+
+for(const side of ['BUY','SELL'])test('Responsive catches a fresh '+side+' break when only 1h is opposite, keeping all 32 checks',()=>{
+ const raw=fixture(side,{oppHour:true}),old=analyse(raw,now,'Price Action'),next=analyse(raw,now,'Responsive');
+ assert.equal(old.opportunities.find(o=>o.name===key&&o.side===side).plan,null);
+ assert.equal(next.plan?.strategy,key);assert.equal(next.signal,side);assert.equal(next.opportunities.length,32);
+});
+test('Responsive still rejects opposing 15m, entry drift and missing data',()=>{
+ for(const raw of [fixture('SELL',{opp15:true}),fixture('SELL',{drift:1})]){
+  const s=analyse(raw,now,'Responsive');assert.equal(s.opportunities.find(o=>o.name===key&&o.side==='SELL').plan,null);
+ }
+ const raw=fixture('BUY');raw['1m'].splice(-2,1);const s=analyse(raw,now,'Responsive');assert.equal(s.plan,null);assert.equal(s.watch,null);
 });

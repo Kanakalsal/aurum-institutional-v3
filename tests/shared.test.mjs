@@ -33,16 +33,16 @@ test('provider credit errors are never retried in same window',async()=>{
 });
 test('scheduled versus app scan origin is recorded without repeating provider calls in a window',async()=>{
  const s=new Store();let calls=0;const d={...deps(),snapshot:async()=>{calls++;return{candles:{}};},trigger:'scheduled'};
- const a=await runShared(s,d);assert.equal(a.revision,'8.3');assert.equal(a.events.at(-1).source,'scheduled');
+ const a=await runShared(s,d);assert.equal(a.revision,'8.5');assert.equal(a.events.at(-1).source,'scheduled');
  const b=await runShared(s,{...d,trigger:'app'});assert.equal(calls,1);assert.deepEqual(b.events,a.events);
 });
 const mockWatch=(at,id='watch-1')=>({signal:'WAIT',score:70,at:at-60000,reason:'BUY watch — not an entry',mode:'Adaptive',opportunities:[],observed:[],plan:null,watch:{id,side:'BUY',strategy:'FVG mitigation',level:3650,reason:'Retest observation — not an entry'}});
-test('watch uses distinct at-most-once claim and never opens paper candidate',async()=>{
- const s=new Store();let sent=[];const d={...deps(),evaluate:(_c,at,mode)=>{assert.equal(mode,'Price Action');return mockWatch(at);},send:async(_sub,p)=>sent.push(p)};
+test('distinct watch updates are not time-throttled; each ID is claimed once and never opens paper candidate',async()=>{
+ const s=new Store();let sent=[];const d={...deps(),evaluate:(_c,at,mode)=>{assert.equal(mode,'Responsive');return mockWatch(at);},send:async(_sub,p)=>sent.push(p)};
  const j=await runShared(s,d);assert.equal(j.watches.length,1);assert.equal(j.watches[0].delivery,'push service accepted');assert.equal(j.paper.length,0);assert.equal(j.candidates.length,0);assert.match(sent[0].title,/WATCH — not an entry/);
  await runShared(s,d);assert.equal(sent.length,1);
- const next=await runShared(s,{...d,clock:()=>t+300000,evaluate:(_c,at)=>mockWatch(at,'watch-2')});assert.equal(next.watches.length,1);assert.equal(sent.length,1);
- const later=await runShared(s,{...d,clock:()=>t+1800000,evaluate:(_c,at)=>mockWatch(at,'watch-3')});assert.equal(later.watches.length,2);assert.equal(sent.length,2);
+ const next=await runShared(s,{...d,clock:()=>t+300000,evaluate:(_c,at)=>mockWatch(at,'watch-2')});assert.equal(next.watches.length,2);assert.equal(sent.length,2);
+ const later=await runShared(s,{...d,clock:()=>t+1800000,evaluate:(_c,at)=>mockWatch(at,'watch-3')});assert.equal(later.watches.length,3);assert.equal(sent.length,3);
 });
 test('cached watch disappears during shared manual pause',async()=>{
  const s=new Store();let until=0;const d={...deps(),evaluate:(_c,at)=>mockWatch(at),getPause:async()=>until};
@@ -50,4 +50,26 @@ test('cached watch disappears during shared manual pause',async()=>{
 });
 test('expired watch never claims push',async()=>{
  const s=new Store();const j=await runShared(s,{...deps(),evaluate:(_c,at)=>({...mockWatch(at),at:at-151000}),send:async()=>assert.fail('expired watch')});assert.equal(j.watches.length,0);
+});
+
+test('after an observed stop or 2R the next distinct qualifying setup opens immediately, without cooldown',async()=>{
+ for(const hit of ['stop','target']){
+  const s=new Store();await runShared(s,deps());let sent=0;
+  const now=t+300000;
+  const observed=[{time:new Date(t+60000).toISOString(),open:3650,close:3650,low:hit==='target'?3640:3649,high:hit==='stop'?3655:3651}];
+  const j=await runShared(s,{...deps(now),evaluate:(_c,at)=>({...mockDecision(at,'BUY','id-2'),observed}),send:async()=>{sent++;}});
+  assert.equal(j.decision.signal,'BUY');assert.equal(j.candidates.length,2);assert.equal(sent,1);
+ }
+});
+test('legacy cooldown is cleared on next valid scan but duplicate candidate is not delivered or relocked',async()=>{
+ const s=new Store();await runShared(s,deps());const old=await s.getWithMetadata(KEY);
+ old.data.lock.cooldown=true;old.data.lock.until=t+900000;await s.setJSON(KEY,old.data,{onlyIfMatch:old.etag});
+ const a=await runShared(s,{...deps(t+300000),send:async()=>assert.fail('duplicate sent')});
+ assert.equal(a.candidates.length,1);assert.match(a.decision.reason,/already recorded/);assert.equal((await s.getWithMetadata(KEY)).data.lock,null);
+ const b=await runShared(s,{...deps(t+600000),evaluate:(_c,at)=>mockDecision(at,'BUY','id-2')});assert.equal(b.decision.signal,'BUY');
+});
+test('unfinished minute cannot prematurely release the active candidate lock',async()=>{
+ const s=new Store();await runShared(s,deps());const now=t+300000,observed=[{time:new Date(now-1000).toISOString(),open:3650,close:3640,low:3639,high:3651}];
+ const j=await runShared(s,{...deps(now),evaluate:(_c,at)=>({...mockDecision(at,'BUY','id-2'),observed}),send:async()=>assert.fail('active duplicate')});
+ assert.match(j.decision.reason,/tracked/);assert.equal(j.candidates.length,1);
 });
