@@ -3,7 +3,7 @@ const M=60000, dt=x=>Date.parse(x.time), finite=Number.isFinite;
 const final=new Set(['closed','skipped','unresolved']);
 export const openPaper=(p,s,now)=>({
  id:p.id,side:p.side,strategy:p.strategy,status:'pending',createdAt:now,
- entryExpected:p.entry,stop:p.stop,level:p.level,atr5:s.atr5,atr15:s.atr15,
+ entryExpected:p.entry,stop:p.stop,level:p.level,atr5:s.atr5,atr15:s.atr15,minRisk:p.minRisk,maxRisk:p.maxRisk,maxDrift:p.maxDrift,
  dueAt:(Math.floor(now/M)+1)*M,cost:.30
 });
 export function updatePaper(records,rows,now){
@@ -16,7 +16,7 @@ export function updatePaper(records,rows,now){
    const bar=byTime.get(r.dueAt);
    if(!bar){if(last>r.dueAt)return {...r,status:'unresolved',reason:'Missing entry minute',closedAt:now};return r;}
    const risk=(bar.open-r.stop)*d;
-   if(!finite(risk)||!finite(r.atr5)||!finite(r.atr15)||risk<r.atr5*.5||risk>r.atr15*3||Math.abs(bar.open-r.entryExpected)>r.atr5*.25||(finite(r.level)&&(bar.open-r.level)*d<0))return {...r,status:'skipped',reason:'Entry moved beyond allowed structure or slippage',closedAt:r.dueAt+M};
+   if(!finite(risk)||!finite(r.atr5)||!finite(r.atr15)||risk<(r.minRisk??r.atr5*.5)||risk>(r.maxRisk??r.atr15*3)||Math.abs(bar.open-r.entryExpected)>(r.maxDrift??r.atr5*.25)||(finite(r.level)&&(bar.open-r.level)*d<0))return {...r,status:'skipped',reason:'Entry moved beyond allowed structure or slippage',closedAt:r.dueAt+M};
    Object.assign(r,{status:'active',entry:bar.open,risk,target:bar.open+d*risk*2,nextAt:r.dueAt,expiresAt:r.dueAt+120*M});
   }
   for(let at=r.nextAt;at<r.expiresAt&&at+M<=now;at+=M){
