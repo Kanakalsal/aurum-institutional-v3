@@ -1,7 +1,7 @@
 import {snapshot} from '../../provider-v9.mjs';
 import {store,read,send} from '../../push-store.mjs';
 import {authorised,validSubscription} from '../../push-core.mjs';
-import {runShared,PAUSE_KEY,bucket} from '../../shared-scan-v9.mjs';
+import {runShared,PAUSE_KEY,bucket} from '../../shared-scan-v10.mjs';
 import {makeSession,verifySession,readCookie,sessionCookie,clearCookie} from '../../session-auth.mjs';
 const reply=(data,status=200,cookie=null)=>Response.json(data,{status,headers:{'Cache-Control':'no-store',...(cookie?{'Set-Cookie':cookie}:{})}});
 export default async req=>{
@@ -18,7 +18,7 @@ export default async req=>{
    const text=await req.text();if(text.length>1000)return reply({error:'Request too large'},413);
    let j;try{j=JSON.parse(text);}catch{return reply({error:'Invalid JSON'},400);}
    if(![0,30,60,120].includes(j.pauseMinutes))return reply({error:'Invalid pause duration'},400);
-   const requested=Date.now()+j.pauseMinutes*60000;const until=(bucket(requested)+1)*60000;await s.setJSON(PAUSE_KEY,{until});return reply({version:9,revision:"9.0",pauseUntil:until});
+   const requested=Date.now()+j.pauseMinutes*60000;const until=(bucket(requested)+1)*60000;await s.setJSON(PAUSE_KEY,{until});return reply({version:10,revision:"10.0",pauseUntil:until});
   }
   if(req.method!=='GET')return reply({error:'Method not allowed'},405);
   const result=await runShared(s,{snapshot,getPause,getSubscription:async()=>{if(!push||push.length<24)return null;const x=await read(s,'subscription-v8');return validSubscription(x)?x:null;},send:(sub,p)=>send(s,sub,p)});
