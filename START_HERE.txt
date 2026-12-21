@@ -1,0 +1,27 @@
+SNOWRAIN PRO V11 — FASTER PRICE REFERENCE & TIMING
+
+1. Optional: export V10 research history (More > Export signal & research history).
+2. Extract this ZIP. Do not upload the ZIP itself to GitHub.
+3. Replace ALL files in your existing SNOWRAIN repository, preserving the
+   public/ and netlify/functions/ folders and root modules.
+   Commit as "SNOWRAIN V11 - live reference and timing".
+4. Wait for a successful Netlify production deployment.
+5. Open the existing production URL in Safari. Refresh and check PRO • V11.0.
+6. Open the Home Screen app, keep Scanner ON and Spot monitor checked.
+   The Gold API spot reference checks every 30 seconds while open; it needs no
+   new API key or subscription. It is NOT your MT5 bid or ask. The upper price
+   continues to show the Twelve Data scanned close used for the strategy.
+7. Health > Test signal engine (sample). Both artificial BUY/SELL fixtures
+   should pass. Alerts > Check status and repeat the server / closed-app tests.
+8. Compare the two prices and timestamps to MT5 at the same moment. If
+   the reference is stale it disappears. A large quote difference is a warning,
+   not proof that one provider is wrong. Always confirm your own executable
+   MT5 quote, spread, news and risk. Test on demo before relying on the signals.
+
+Existing Netlify keys, private access password and push registration are retained.
+Keep all secrets in Netlify environment variables, never in GitHub or chat.
+No iTick or OANDA credentials needed. Twelve Data remains the candle provider.
+V11 starts a new paper ledger; V10 history stays separate.
+Optional: SNOWRAIN_FAST_RETRY=1 allows a second foreground scan in a minute
+when the expected candle is missing and there is no candidate/watch.
+Leave OFF initially to preserve Twelve Data/Netlify credits.

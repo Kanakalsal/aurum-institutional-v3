@@ -1,4 +1,51 @@
-# SNOWRAIN Pro V10 — Structure & timing
+# SNOWRAIN Pro V11 — Independent spot reference and tighter signal timing
+
+A complete upgrade of the existing V10 application, not a new trading strategy.
+Read START_HERE.txt for installation.
+
+## V11 changes
+- Existing Twelve Data closed OHLC remains the strategy source. No change to
+  the underlying AMD, ICT/SMC, liquidity sweep, momentum, BOS/CHoCH, FVG,
+  OB, pullback, engulfing or legacy supplementary rules.
+- Independent Gold API spot-price reference: checks at most every 30 seconds
+  while the app is visible and scanner is on; validates XAU/USD source
+  timestamps, hides after 90 seconds, displays observed movement and a
+  difference versus the last scanned candle. Optional switch; no new key.
+  Gold API explicitly permits app use: https://gold-api.com/terms .
+  Its price endpoint is documented at https://gold-api.com/assets/gold .
+  It does not replace Twelve Data candles or feed the signal engine, cannot
+  confirm executable MT5 prices, and does not provide tick-accurate movements.
+- The server's confirmation checks reject new candidates when the latest
+  closed M1 bar is older than 90s, the underlying M1 trigger older than 90s,
+  or an M5 trigger older than 150s. Entry stretch from the breakout/reclaim
+  level must be no more than both 1.5 x M5 ATR and 0.70 x structural risk.
+  These are deliberately conservative, unvalidated thresholds; potentially
+  fewer candidates. Existing context, stop, target-room and session gates
+  are retained. Technical score is not a probability.
+- Developing watch notifications require a real existing unconfirmed strategy,
+  supportive context, a fresh timestamp and nearby trigger. Conflicting
+  directions are suppressed. A watch cannot produce entry/SL/TP. The server
+  continues to track only one pending/open paper candidate.
+- V11 candidates and watches expire after 90 seconds from the scanned close.
+  Reference price gaps are advisory, with the existing manual MT5 quote
+  validation and risk calculator still required.
+- Optional SNOWRAIN_FAST_RETRY=1: if no plan/watch and the expected M1 candle
+  has not arrived, an open app may try once more later in the same minute.
+  This uses more provider/hosting credits. Default OFF. Background scanning
+  still runs on the existing minute cadence, subject to Netlify scheduling
+  and the configured push/economy mode.
+- Separate V11 research ledger, unchanged V10 and legacy replay comparisons,
+  V11 replay with the same closed-candle rules. The live spot reference is not
+  simulated because historical arrival data is unavailable.
+
+## Verification limits
+No actual market accuracy improvement or win-rate uplift has been established.
+The tests are deterministic synthetic/fixture and mock tests. This update has
+not been deployed to Netlify, connected to your actual MT5 broker, verified
+against your data credentials, or tested on a physical iPhone. Compare actual
+timestamps and prices and validate with demo outcomes before use.
+
+# Inherited V10 strategy and architecture (retained for reference)
 
 iPhone-first XAU/USD research PWA for demo signal monitoring. A complete update
 to the V9 package, retaining the same production origin, existing authentication,
@@ -48,48 +95,20 @@ push subscription, local journal and provider configuration where still valid.
   push tests. Actual volume, spreads, order-book, news and prop-firm account
   limits are not connected.
 
-## Installation
+## Deployment and remaining limits
 
-See START_HERE.txt. Replace ALL files in the existing GitHub repository,
-preserve folders, and commit. Keep the same Netlify production origin with
-existing AURUM_PUSH_TOKEN, optional AURUM_ACCESS_TOKEN and TWELVE_DATA_API_KEY.
-Do not enter private tokens into GitHub, or share them in chat. The production
-site needs HTTPS, Netlify Blobs, the package dependencies and scheduled functions.
-The browser version check is 10.0; the service worker cache is versioned.
+Follow START_HERE.txt, replacing the complete repository contents at the existing
+origin. Retain TWELVE_DATA_API_KEY, AURUM_ACCESS_TOKEN/AURUM_PUSH_TOKEN and the
+existing registered iPhone. The site needs HTTPS, Netlify Blobs, scheduled
+functions and package dependencies. Interface/backend version must both be 11.0.
 
-No extra paid service or subscription is added by this package. One-minute
-foreground and background checks can use provider and Netlify credits. The
-existing optional SNOWRAIN_BACKGROUND_MINUTES=5 changes closed-app checks to
-minute 2, 7, 12, etc.; the cron still invokes every minute. To also reduce
-invocations, an administrator may change cron to '2-57/5 7-19 * * 1-5' and
-redeploy. Faster timing opportunities may be missed in economy mode.
-Check actual usage and plan limits independently.
+The existing optional SNOWRAIN_BACKGROUND_MINUTES=5 reduces closed-app checks
+to five-minute cadence; faster opportunities may be missed. For minute scans
+leave unset or remove it, subject to actual quota and costs. The new independent
+reference uses no Twelve Data credits. It is not an independent candle source.
+See TEST_RESULTS.md. Run npm test with Node >=20.
 
-## How to read the simplified dashboard
-
-- BUY/SELL: a fresh technical **demo** candidate, with entry, structural stop,
-  and three projected price targets. Not an execution instruction.
-- BUY WATCH/SELL WATCH: possible setup; no entry, stop, or target.
-- TRACKING: one candidate is already pending/open in the paper ledger; a
-  watch can still appear. No second entry is generated.
-- DATA HOLD: insufficient validated primary or M5/M15 context.
-- WAIT: no qualifying setup or repeated/conflicting pattern.
-- SESSION CLOSED: weekend or outside preferred London/New York windows.
-- EXPIRED or SCAN DELAY: historical observation, not a current entry.
-- PAUSED: manual news/safety hold. No new notifications during the hold.
-
-A score of 100/100 means all technical checks passed, not 100% win probability.
-A sample engine pass does not validate provider data, real MT5 fills or profits.
-Paper research on V10 starts fresh. Export V9 separately before the update.
-The existing V9 and older historical replay modes are retained for comparison,
-but they do not change the live engine. V10 replay uses sequential closed
-observations, the same engine and paper tracker; no real bid/ask or arrival
-history is available. Collect demo evidence across diverse days and regimes.
-
-## Verification
-
-Run npm test (Node >=20). See TEST_RESULTS.md. This package has local synthetic
-and mock tests only. It has not been deployed, connected to the real data
-provider, tested on a physical iPhone, or validated on out-of-sample actual
-market prices. The V9 research export provided candidate outcomes, not full
-OHLC history, so it cannot demonstrate that V10 outperforms V9.
+BUY/SELL are technical demo candidates, WATCH is a possible setup, WAIT means
+no eligible entry, and DATA HOLD means the candle data cannot support a new
+candidate. A score is a rule checklist, not a win probability. No automated
+execution, actual MT5 bid/ask, verified volume, news, or prop-firm limits sync.
