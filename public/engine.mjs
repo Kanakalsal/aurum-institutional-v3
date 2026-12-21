@@ -69,7 +69,7 @@ export function strictAMD(raw,now=Date.now()){
  const watch=opportunities.find(x=>x.developing);
  return {signal:plan?plan.side:'WAIT',candidate:plan?.side??watch?.side??'WAIT',score:best.score,checks:best.checks,bias,session:sess,price,at:closeTime(one.at(-1),'1m'),atr15,atr5,range,plan,opportunities,reason:both?'Conflicting setups — WAIT':plan?'Strict AMD · demo candidate; verify news, spread and risk':!inSession?'Outside preferred weekday window — WAIT':`WAIT — ${best.reason}`,chart:a.slice(-50)};
 }
-export function size(v){const required=['initial','equity','daily','overall','used','other','entry','stop','contract','cost','step','riskPct'];for(const k of required)if(v[k]===''||v[k]==null||!Number.isFinite(Number(v[k]))||Number(v[k])<0)throw Error('Enter valid '+k);const q=Object.fromEntries(required.map(k=>[k,+v[k]]));const {initial,equity,daily,overall,used,other,entry,stop,contract,cost,step,riskPct}=q;const dir=v.side==='BUY'?1:v.side==='SELL'?-1:0;if(!dir||Math.min(initial,equity,entry,stop,contract,step,riskPct)<=0||riskPct>.5||(entry-stop)*dir<=0)throw Error('Check side, stop, contract and risk (maximum 0.5%)');if(!v.newsClear)throw Error('Confirm news and account restrictions first');const d=Math.abs(entry-stop);const budget=Math.max(0,Math.min(equity*riskPct/100,initial*.01-used,daily,overall)-other);const unit=d*contract+cost;const lots=Math.floor((budget/unit+1e-10)/step)*step;if(lots<step||lots*unit>budget+1e-7)throw Error('Insufficient risk budget for minimum lot');return {lots:+lots.toFixed(8),budget,loss:lots*unit,distance:d,targets:[1,2,3].map(r=>+(entry+dir*d*r).toFixed(2))};}
+export function size(v){const required=['initial','equity','daily','overall','used','other','entry','stop','contract','cost','step','riskPct'];for(const k of required)if(v[k]===''||v[k]==null||!Number.isFinite(Number(v[k]))||Number(v[k])<0)throw Error('Enter valid '+k);const q=Object.fromEntries(required.map(k=>[k,+v[k]]));const {initial,equity,daily,overall,used,other,entry,stop,contract,cost,step,riskPct}=q;const dir=v.side==='BUY'?1:v.side==='SELL'?-1:0;if(!dir||Math.min(initial,equity,entry,stop,contract,step,riskPct)<=0||riskPct>.5||(entry-stop)*dir<=0)throw Error('Check side, stop, contract and risk (maximum 0.5%)');if(!v.newsClear)throw Error('Confirm news and account restrictions first');const d=Math.abs(entry-stop);const budget=Math.max(0,Math.min(equity*riskPct/100,initial*.01-used,daily,overall)-other);const unit=d*contract+cost;const lots=Math.floor((budget/unit+1e-10)/step)*step;if(lots<step||lots*unit>budget+1e-7)throw Error('Insufficient risk budget for minimum lot');return {lots:+lots.toFixed(8),budget,loss:lots*unit,distance:d,targets:(v.ratios??[1,2,3]).map(r=>+(entry+dir*d*r).toFixed(2))};}
 // V6 research hypotheses: candle proxies, not institutional order flow.
 export const MODES=['Conservative','Balanced','Aggressive','Adaptive','Price Action','Responsive'];
 const check=(name,ok,weight)=>({name,ok:!!ok,weight});
@@ -299,6 +299,7 @@ export function displayStatus(s){
  if(s.reason?.includes('candidate tracked'))return 'TRACKING';
  if(s.reason?.includes('cooldown'))return 'COOLDOWN';
  if(s.watch)return s.watch.side+' WATCH';
+ if(s.mode==='Structure & timing V10')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
  if(!['Adaptive','Price Action','Responsive'].includes(s.mode)&&s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
  return 'WAIT';
 }
@@ -308,5 +309,6 @@ export function checkQuote(plan,decision,quote){
  if(!Number.isFinite(maxDrift)||!Number.isFinite(decision.atr15))return {ok:false,reason:'Volatility data unavailable.'};
  if(drift>maxDrift)return {ok:false,reason:'Quote moved beyond allowed entry drift; do not chase this candidate.',drift,maxDrift};
  if(risk<(plan.minRisk??decision.atr5*.5)||risk>(plan.maxRisk??decision.atr15*3)||(!Number.isNaN(Number(plan.level))&&plan.level!=null&&(quote-plan.level)*d<0))return {ok:false,reason:'Quote no longer meets structural stop or level rules.',drift,maxDrift};
- return {ok:true,reason:'Manual quote fits the demo candidate’s technical entry bounds. Not verified against MT5.',drift,maxDrift,risk,targets:[1,2,3].map(r=>+(quote+d*r*risk).toFixed(2))};
+ if(plan.ratios&&plan.structureLevels?.some(l=>l.tf!=='1h'&&(l.price-quote)*d>0&&(l.price-quote)*d<risk))return {ok:false,reason:'Updated quote leaves insufficient room before nearby structure.',drift,maxDrift};
+ return {ok:true,reason:'Manual quote fits the demo candidate’s technical entry bounds. Not verified against MT5.',drift,maxDrift,risk,targets:(plan.ratios??[1,2,3]).map(r=>+(quote+d*r*risk).toFixed(2))};
 }
