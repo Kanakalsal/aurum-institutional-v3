@@ -3,7 +3,7 @@ import {reconcileV9} from './feed-v9.mjs?v=90';
 import {closed,closeTime,TF} from './engine.mjs?v=90';
 import {openPaper,updatePaper,paperStats} from './paper-v10.mjs?v=100';
 const ms=60000;
-export function replayV10(raw,now,cost=.3,delay=0){
+export function replayV10(raw,now,cost=.3,delay=0,engine=analyseV10,mode=MODE){
  if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');
  const c=closed(raw,now),minute=c['1m'],seen=new Set(),candidates=[];
  let paper=[],eligible=0;
@@ -17,13 +17,13 @@ export function replayV10(raw,now,cost=.3,delay=0){
   paper=updatePaper(paper,q.candles['1m'],at);
   if(!tradingWindow(at)){reason.outside++;continue;}
   if(paper.some(x=>x.status==='active'||x.status==='pending')){reason.locked++;continue;}
-  let s;try{s=analyseV10(q.candles,at);eligible++;}catch{reason.hold++;continue;}
+  let s;try{s=engine(q.candles,at);eligible++;}catch{reason.hold++;continue;}
   const p=s.plan;
   if(!p||seen.has(p.id)||candidates.some(x=>x.side===p.side&&x.strategy===p.strategy&&at-x.at<5*ms)){reason.noSetup++;continue;}
   seen.add(p.id);candidates.push({...p,at});
-  paper.push({...openPaper(p,s,at),createdAt:at,cost,mode:MODE});
+  paper.push({...openPaper(p,s,at),createdAt:at,cost,mode});
  }
  const stats=paperStats(paper),trades=paper.filter(x=>x.status==='closed').map(x=>({...x,at:x.createdAt}));
  reason.skipped=stats.skipped;
- return {...stats,mode:MODE,delay,cost,eligible,candidates:candidates.length,unresolved:stats.unresolved+stats.active,reason,trades};
+ return {...stats,mode,delay,cost,eligible,candidates:candidates.length,unresolved:stats.unresolved+stats.active,reason,trades};
 }

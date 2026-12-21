@@ -49,3 +49,5 @@ section{padding:16px;border-radius:16px}
 .tf-card{display:flex;flex-direction:column;gap:5px;background:#121d2b;border:1px solid #2a394b;border-radius:10px;padding:10px;min-width:0}
 .tf-card strong{font-size:1.1rem;color:#dcbf7c}.tf-card span{font-size:.79rem;font-weight:750;overflow-wrap:anywhere}.tf-card small{line-height:1.35;font-size:.72rem;overflow-wrap:anywhere}
 @media(max-width:410px){.tf-cards{grid-template-columns:1fr}.tf-card{display:grid;grid-template-columns:44px 1fr;align-items:center}.tf-card small{grid-column:2}}
+
+.spot-reference{margin:12px 0;padding:12px;border:1px solid #354357;border-radius:12px;background:#101d2a}.spot-reference .notice{margin:8px 0}.spot-reference .tick{font-size:.84rem;white-space:nowrap}

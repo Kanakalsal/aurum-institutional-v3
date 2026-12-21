@@ -1,3 +1,5 @@
+import {analyseV11,MODE as MODE11} from './engine-v11.mjs?v=110';
+import {replayV10} from './replay-v10.mjs?v=110';
 import {analyseV9,tradingWindow} from './engine-v9.mjs?v=90';
 import {reconcileV9} from './feed-v9.mjs?v=90';
 // Live-paced historical research: not a forecast. No historical feed-arrival or bid/ask data;
@@ -6,6 +8,8 @@ import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=90';
 import {reconcile} from './feed.mjs?v=90';
 const ms=60000,dt=x=>Date.parse(x.time);
 export function replay(raw,now,mode,cost=.3,delay=0){
+ if(mode===MODE11)return replayV10(raw,now,cost,delay,analyseV11,MODE11);
+ if(mode==='Structure & timing V10')return replayV10(raw,now,cost,delay);
  if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');
  const c=closed(raw,now),minute=c['1m'],m=c['5m'],seen=new Set(),trades=[],reason={outside:0,unavailable:0,hold:0,noSetup:0,skipped:0,locked:0};
  let candidates=0,eligible=0,unresolved=0,skipUntil=0;

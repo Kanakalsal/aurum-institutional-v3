@@ -1,12 +1,14 @@
-import {engineSelfTest} from './sample-v10.mjs?v=100';
+import {analyseV11} from './engine-v11.mjs?v=110';
+import {SPOT_URL,POLL_MS,parseSpot,spotStatus,compareSpot,referenceMovement} from './spot-reference.mjs?v=110';
+import {engineSelfTest} from './sample-v10.mjs?v=110';
 import {orderBlocks} from './zones-v9.mjs?v=90';
 import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=90';
-import {replay} from './replay.mjs?v=100';
+import {replay} from './replay.mjs?v=110';
 import {size,displayStatus,checkQuote,session} from './engine.mjs?v=100';
-import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock-v9.mjs?v=90';
+import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock-v11.mjs?v=110';
 const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const mode=$('mode');mode.value=get('snowrain-v100-replay-mode','Structure & timing V10');if(!['Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Structure & timing V10';mode.onchange=()=>{put('snowrain-v100-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
+const mode=$('mode');mode.value=get('snowrain-v110-replay-mode','Structure & timing V11');if(!['Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Structure & timing V11';mode.onchange=()=>{put('snowrain-v110-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let signalLog=[];
 function historicalText(x){
  return `${new Date(x.at).toLocaleString()} · ${x.side} · ${x.strategy}\nEntry ${fmt(x.entry)} | SL ${fmt(x.stop)}\nTP1 ${fmt(x.targets?.[0])} · TP2 ${fmt(x.targets?.[1])} · TP3 ${fmt(x.targets?.[2])}\n${x.delivery??'Delivery unknown'}`;
@@ -96,7 +98,7 @@ function renderDiagnostics(j){
  const stats=j.stats??{},snap=j.snapshot;
  $('feedMode').textContent=snap?.mode??'—';$('fullCheck').textContent=date(snap?.lastFullAt);$('apiCount').textContent=String(stats.requests??0);$('retryCount').textContent=String(stats.retries??0);
  $('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'No manual pause';
- const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV10 starts a fresh paper ledger; outcomes use the full 2R position.`;
+ const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV11 starts a fresh paper ledger; outcomes use the full 2R position.`;
  $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+(t.mode??'Legacy')+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
  $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
@@ -111,12 +113,34 @@ function renderDiagnostics(j){
 // One foreground timer, one in-flight request. Resume on app wake or connection recovery.
 let scanning=get('snowrain-v8-scanning',get('aurum-v7-scanning',true))===true;
 function paintScanner(){ $('auto').textContent='Scanner '+(scanning?'ON':'OFF');$('auto').classList.toggle('active',scanning);$('auto').setAttribute('aria-pressed',String(scanning));}
+let spot=null,priorSpot=null,spotError=null,spotBusy=false,spotLastAttempt=-Infinity,spotGeneration=0;
+const spotToggle=$('spotEnabled');spotToggle.checked=get('snowrain-v11-spot-monitor',true)!==false;
+function paintSpot(){
+ const now=Date.now(),status=spotStatus(spot,now),cmp=compareSpot(spot,current,now),move=referenceMovement(priorSpot,spot,now);
+ $('spotPrice').textContent=spotToggle.checked&&status==='fresh'?fmt(spot.price):'—';
+ $('spotAge').textContent=!spotToggle.checked?'Reference OFF':status==='fresh'?'Source age '+Math.max(0,Math.floor((now-spot.at)/1000))+'s · '+date(spot.at)+(move?' · '+(move.delta>=0?'+':'')+fmt(move.delta)+' in '+move.seconds+'s':''):spotError??(status==='stale'?'Reference stale — hidden':'Awaiting reference');
+ $('spotDelta').textContent=cmp&&spotToggle.checked?'Difference from scanned close: '+(cmp.delta>=0?'+':'')+fmt(cmp.delta)+' USD/oz'+(cmp.drift?' · Price outside candidate drift bound: recheck MT5, do not chase.':' · Independent feed, not a trade quote.'):'Reference only; does not generate entries.';
+}
+async function refreshSpot(){
+ if(!spotToggle.checked||document.hidden||spotBusy||Date.now()-spotLastAttempt<POLL_MS)return;
+ spotLastAttempt=Date.now();spotBusy=true;const gen=spotGeneration;
+ try{
+  const r=await fetch(SPOT_URL,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!r.ok)throw Error('Reference request unavailable');
+  const q=parseSpot(await r.json());
+  if(gen===spotGeneration){if(spot&&q.at<spot.at)throw Error("Out-of-order reference");if(spot&&q.at>spot.at)priorSpot=spot;spot=q;spotError=null;}
+ }catch{if(gen===spotGeneration){spot=null;spotError='Reference temporarily unavailable';}}
+ finally{spotBusy=false;paintSpot();}
+}
+spotToggle.onchange=()=>{put('snowrain-v11-spot-monitor',spotToggle.checked);spotGeneration++;spot=null;priorSpot=null;spotError=null;paintSpot();void refreshSpot();};
+
 function paintClock(){
- const now=Date.now(),nextAt=lastServer?.nextAt??nextWindow(now),at=current?.at??expiredDecision?.at;
+ const now=Date.now(),nextAt=lastServer?.nextAt??nextWindow(now),at=current?.at??expiredDecision?.at??lastServer?.audit?.["1m"]?.actual;
  $('countdown').textContent=countdown(now,nextAt);
  $('dataAge').textContent=Number.isFinite(at)?Math.max(0,Math.floor((now-at)/60000))+'m '+String(Math.max(0,Math.floor((now-at)/1000))%60).padStart(2,'0')+'s':'—';
  const w=session(now),weekday=new Date(now).getUTCDay();
  $('sessionStatus').textContent=weekday===0||weekday===6?'Weekend · no new demo entries':w==='Outside preferred window'?'Outside preferred signal window · background scan may be idle':w+' session · new demo candidates permitted by other checks';
+ paintSpot();
  paintLogin();
  $('phoneStatus').textContent=busy?'Checking…':!canAuthenticate()?'Password required':authBlocked?'Access rejected':phoneError?'Retry pending / unavailable':lastFetchAt?'Last retrieved '+date(lastFetchAt):'Ready';
 }
@@ -135,7 +159,7 @@ function expireMarket(){
  const stamp='Last 1m close · '+new Date(expiredDecision.at).toLocaleString()+' · historical';
  $('stamp').textContent=stamp;
 }
-$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest();e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
+$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV11);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
 function scheduleScan(failed=false){
  clearTimeout(timer);timer=null;pollAt=null;
  if(!scanning||!canAuthenticate()||authBlocked||document.hidden)return;
@@ -155,7 +179,7 @@ async function refresh(){
   const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
   if(r.status===401||r.status===403){$('loginDrawer').open=true;authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
   if(!r.ok)throw Error(j.error||'Server error');
-  if(j.version!==10||j.revision!=='10.0')throw Error('Deploy all SNOWRAIN PRO V10 files, including the Netlify backend.');
+  if(j.version!==11||j.revision!=='11.0')throw Error('Deploy all SNOWRAIN PRO V11 files, including the Netlify backend.');
   phoneError=null;authBlocked=false;lastFetchAt=Date.now();
   if(j.sessionRemembered){$('loginDrawer').open=false;remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
   raw=j.snapshot?.candles??null;renderDiagnostics(j);
@@ -179,7 +203,7 @@ $('auto').onclick=()=>{scanning=!scanning;put('snowrain-v8-scanning',scanning);p
 function credentialChanged(){authBlocked=false;if(scanning&&canAuthenticate()&&!document.hidden)void refresh();else paintClock();}
 $('token').addEventListener('change',credentialChanged);
 $('pushToken').addEventListener('change',credentialChanged);
-function wake(){if(document.hidden)return;if(current&&isExpired(current.at,Date.now()))expireMarket();paintClock();if(scanning&&canAuthenticate()&&!authBlocked&&!busy&&(!lastFetchAt||Date.now()-lastFetchAt>10000))void refresh();}
+function wake(){if(document.hidden)return;if(scanning&&canAuthenticate())void refreshSpot();if(current&&isExpired(current.at,Date.now()))expireMarket();paintClock();if(scanning&&canAuthenticate()&&!authBlocked&&!busy&&(!lastFetchAt||Date.now()-lastFetchAt>10000))void refresh();}
 document.addEventListener('visibilitychange',wake);
 window.addEventListener?.('focus',wake);
 window.addEventListener?.('online',wake);
@@ -188,6 +212,7 @@ setInterval(()=>{
  if(current&&isExpired(current.at,Date.now())||expiredDecision)expireMarket();
  paintClock();
  if(scanning&&!document.hidden&&canAuthenticate()&&!authBlocked&&!busy&&Number.isFinite(pollAt)&&Date.now()>pollAt+2000)void refresh();
+ if(scanning&&canAuthenticate())void refreshSpot();
 },1000);
 const fields=['initial','equity','daily','overall','used','other','riskPct','side','entry','stop','contract','cost','step'];const defaults=get('aurum-v4-prefs',{});for(const k of ['initial','contract','cost','step','riskPct'])if(defaults[k]!=null)$(k).value=defaults[k];
 for(const side of ['BUY','SELL'])$('manual'+side).onclick=()=>{$('side').value=side;$('entry').value='';$('stop').value='';$('newsClear').checked=false;invalidateRisk();$('advanced').open=true;$('risk').scrollIntoView({behavior:'smooth'});};
@@ -274,4 +299,4 @@ $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
 $('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
-$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:10,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:11,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
