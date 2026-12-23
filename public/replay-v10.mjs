@@ -1,7 +1,7 @@
 import {analyseV10,tradingWindow,MODE} from './engine-v10.mjs?v=100';
 import {reconcileV9} from './feed-v9.mjs?v=90';
 import {closed,closeTime,TF} from './engine.mjs?v=90';
-import {openPaper,updatePaper,paperStats} from './paper-v10.mjs?v=100';
+import {openPaper,updatePaper,paperStats} from './paper-v10.mjs?v=140';
 const ms=60000;
 export function replayV10(raw,now,cost=.3,delay=0,engine=analyseV10,mode=MODE,independent=false,auditFeed=reconcileV9,extraFrames=[],cooldown=5){
  if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');
@@ -18,9 +18,9 @@ export function replayV10(raw,now,cost=.3,delay=0,engine=analyseV10,mode=MODE,in
   if(!tradingWindow(at)){reason.outside++;continue;}
   if(!independent&&paper.some(x=>x.status==='active'||x.status==='pending')){reason.locked++;continue;}
   let s;try{s=engine(q.candles,at);eligible++;}catch{reason.hold++;continue;}
-  const used=p=>seen.has(p.id)||candidates.some(x=>x.side===p.side&&(mode==='Day trading V13'?x.tf===p.tf:independent||x.strategy===p.strategy)&&at-x.at<cooldown*ms);
+  const used=p=>seen.has(p.id)||candidates.some(x=>x.side===p.side&&(['Day trading V13','Day trading V14'].includes(mode)?x.tf===p.tf:independent||x.strategy===p.strategy)&&at-x.at<cooldown*ms);
   let p=s.plan;
-  if(mode==='Day trading V13'&&p&&used(p))p=s.opportunities.find(o=>o.plan&&!used(o.plan))?.plan;
+  if(['Day trading V13','Day trading V14'].includes(mode)&&p&&used(p))p=s.opportunities.find(o=>o.plan&&!used(o.plan))?.plan;
   if(!p||used(p)){reason.noSetup++;continue;}
   seen.add(p.id);candidates.push({...p,at});
   paper.push({...openPaper(p,s,at),createdAt:at,cost,mode});

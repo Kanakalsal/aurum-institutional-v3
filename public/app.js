@@ -1,14 +1,14 @@
-import {analyseV13} from './engine-v13.mjs?v=130';
+import {analyseV14} from './engine-v14.mjs?v=140';
 import {SPOT_URL,POLL_MS,parseSpot,spotStatus,compareSpot,referenceMovement} from './spot-reference.mjs?v=110';
 import {engineSelfTest} from './sample-v13.mjs?v=130';
 import {orderBlocks} from './zones-v9.mjs?v=90';
 import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=90';
-import {replay} from './replay.mjs?v=130';
-import {size,displayStatus,checkQuote,session} from './engine.mjs?v=130';
+import {replay} from './replay.mjs?v=140';
+import {size,displayStatus,checkQuote,session} from './engine.mjs?v=140';
 import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock-v12.mjs?v=120';
 const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const mode=$('mode');mode.value=get('snowrain-v130-replay-mode','Day trading V13');if(!['Day trading V13','Structure & timing V12','Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Day trading V13';mode.onchange=()=>{put('snowrain-v130-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
+const mode=$('mode');mode.value=get('snowrain-v140-replay-mode','Day trading V14');if(!['Day trading V14','Day trading V13','Structure & timing V12','Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Day trading V14';mode.onchange=()=>{put('snowrain-v140-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let mappedRiskPlan=null;
 let signalLog=[],lastRecorded=get('snowrain-v130-last-entry',null);
 const validPlan=p=>p&&['BUY','SELL'].includes(p.side)&&[p.entry,p.stop,...(p.targets??[])].every(Number.isFinite)&&p.targets?.length===3;
@@ -28,9 +28,9 @@ function paintEntry(p){
  const shown=active?p:validPlan(lastRecorded)?lastRecorded:null;
  for(const [id,val] of [['entryValue',shown?.entry],['stopValue',shown?.stop],['tp1Value',shown?.targets?.[0]],['tp2Value',shown?.targets?.[1]],['tp3Value',shown?.targets?.[2]]])$(id).textContent=shown&&Number.isFinite(val)?fmt(val):'—';
  for(const [id,v] of [['stopDistance',shown?.stop],['tp1Distance',shown?.targets?.[0]],['tp2Distance',shown?.targets?.[1]],['tp3Distance',shown?.targets?.[2]]])$(id).textContent=shown&&Number.isFinite(v)?fmt(Math.abs(v-shown.entry))+' USD/oz'+(id.startsWith('tp')&&shown.targetSources?.[Number(id[2])-1]?' · '+shown.targetSources[Number(id[2])-1]:''):'—';
- const room=$('roomNote');room.hidden=!active||!Number.isFinite(p.roomToTarget)||p.roomToTarget>=(p.ratios?.[2]??2);room.textContent=room.hidden?'':'Nearby historical level before TP3 ('+fmt(p.roomToTarget)+'R). Targets are projections, not guaranteed. ';
+ const room=$('roomNote');room.hidden=!active||!Number.isFinite(p.roomToTarget)||p.roomToTarget>=(p.ratios?.[2]??2);room.textContent=room.hidden?'':'Nearby historical level before TP3 ('+fmt(p.roomToTarget)+'R). '+(p.roomToTarget<1?'Minor structure before TP1; price may react. ':'')+'Targets are projections, not guaranteed. ';
  $('entryGrid').classList.toggle('inactive',!shown);$('lastCandidate').hidden=!!shown;
- $('planFreshness').textContent=active?p.side+' · '+(p.timing??'demo candidate')+' · stop '+fmt(Math.abs(p.entry-p.stop))+' USD/oz · '+(p.stopSource??'Structure stop'):shown?'HISTORICAL · '+shown.side+' · '+(shown.strategy??shown.tf??'Last setup')+' · '+new Date(shown.at).toLocaleString()+' · Not a new entry':'No recorded candidate yet';
+ $('planFreshness').textContent=active?p.side+' · '+(p.timing??'demo candidate')+' · stop '+fmt(Math.abs(p.entry-p.stop))+' USD/oz · '+(p.stopSource??'Structure stop')+(p.context?' · '+p.context:''):shown?'HISTORICAL · '+shown.side+' · '+(shown.strategy??shown.tf??'Last setup')+' · '+new Date(shown.at).toLocaleString()+' · '+(lastServer?.paper?.find(x=>x.id===shown.id)?.status?.toUpperCase()??'RECORDED / EXPIRED')+' · Not a new entry':'No recorded candidate yet';
 }
 paintEntry(null);
 function paintDirection(d,historical=false){
@@ -105,7 +105,7 @@ function renderDiagnostics(j){
  const stats=j.stats??{},snap=j.snapshot;
  $('feedMode').textContent=snap?.mode??'—';$('fullCheck').textContent=date(snap?.lastFullAt);$('apiCount').textContent=String(stats.requests??0);$('retryCount').textContent=String(stats.retries??0);
  $('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'No manual pause';
- const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet observation R ${Number(p.net??0).toFixed(2)} · Sequential drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV13 tracks distinct demo setups independently; outcomes use the full mapped TP3 position. Overlapping observations are NOT portfolio results.`;
+ const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet observation R ${Number(p.net??0).toFixed(2)} · Sequential drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV14 tracks distinct demo setups independently; outcomes use the full mapped TP3 position. Overlapping observations are NOT portfolio results.`;
  $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+(t.mode??'Legacy')+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
  $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
@@ -170,7 +170,7 @@ function expireMarket(){
  const stamp='Reference price close · '+new Date(expiredDecision.at).toLocaleString()+' · historical';
  $('stamp').textContent=stamp;
 }
-$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV13);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
+$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV14);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
 function scheduleScan(failed=false){
  clearTimeout(timer);timer=null;pollAt=null;
  if(!scanning||!canAuthenticate()||authBlocked||document.hidden)return;
@@ -190,7 +190,7 @@ async function refresh(){
   const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
   if(r.status===401||r.status===403){$('loginDrawer').open=true;authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
   if(!r.ok)throw Error(j.error||'Server error');
-  if(j.version!==13||j.revision!=='13.0')throw Error('Deploy all SNOWRAIN PRO V13 files, including the Netlify backend.');
+  if(j.version!==14||j.revision!=='14.0')throw Error('Deploy all SNOWRAIN PRO V14 files, including the Netlify backend.');
   phoneError=null;authBlocked=false;lastFetchAt=Date.now();
   if(j.sessionRemembered){$('loginDrawer').open=false;remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
   raw=j.snapshot?.candles??null;renderDiagnostics(j);
@@ -313,4 +313,4 @@ $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
 $('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
-$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:12,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:14,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-v14-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};

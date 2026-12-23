@@ -2,7 +2,7 @@
 const M=60000, dt=x=>Date.parse(x.time), finite=Number.isFinite;
 const final=new Set(['closed','skipped','unresolved']);
 export const openPaper=(p,s,now)=>({
- id:p.id,tf:p.tf,sessionExpiry:p.expiresAt,absoluteTargets:p.id?.startsWith('v13:')?p.targets:undefined,side:p.side,strategy:p.strategy,status:'pending',createdAt:now,
+ id:p.id,tf:p.tf,sessionExpiry:p.expiresAt,absoluteTargets:/^v1[34]:/.test(p.id??'')?p.targets:undefined,structureLevels:p.structureLevels,roomBuffer:p.roomBuffer,context:p.context,side:p.side,strategy:p.strategy,status:'pending',createdAt:now,
  entryExpected:p.entry,stop:p.stop,level:p.level,atr5:s.atr5,atr15:s.atr15,minRisk:p.minRisk,maxRisk:p.maxRisk,maxDrift:p.maxDrift,
  dueAt:(Math.floor(now/M)+1)*M,cost:.30,ratios:p.ratios??[1,1.5,2],hits:[]
 });
@@ -18,6 +18,7 @@ export function updatePaper(records,rows,now){
    if(!bar){if(last>r.dueAt)return {...r,status:'unresolved',reason:'Missing entry minute',closedAt:now};return r;}
    const risk=(bar.open-r.stop)*d;
    if(!finite(risk)||!finite(r.atr5)||!finite(r.atr15)||risk<(r.minRisk??r.atr5*.5)||risk>(r.maxRisk??r.atr15*3)||Math.abs(bar.open-r.entryExpected)>(r.maxDrift??r.atr5*.25)||(finite(r.level)&&(bar.open-r.level)*d<0))return {...r,status:'skipped',reason:'Entry moved beyond allowed structure or slippage',closedAt:r.dueAt+M};
+   if(r.id?.startsWith('v14:')&&r.structureLevels?.some(l=>l.major&&(l.price-bar.open)*d>0&&(l.price-bar.open)*d<risk+(r.roomBuffer??0)))return {...r,status:'skipped',reason:'Fill leaves insufficient room before major structure',closedAt:r.dueAt+M};
    if(r.absoluteTargets?.some((t,i)=>(t-bar.open)*d/risk<[1,1.5,2][i]-.02))return {...r,status:'skipped',reason:'Fill reduced reward to mapped targets',closedAt:r.dueAt+M};
    Object.assign(r,{status:'active',entry:bar.open,risk,target:r.absoluteTargets?.[2]??bar.open+d*risk*2,nextAt:r.dueAt,expiresAt:Number.isFinite(r.sessionExpiry)?Math.min(r.sessionExpiry,r.dueAt+480*M):r.dueAt+120*M});
   }

@@ -298,9 +298,9 @@ export function displayStatus(s){
  if(s.plan&&['BUY','SELL'].includes(s.signal))return s.signal;
  if(s.reason?.includes('candidate tracked'))return 'TRACKING';
  if(s.reason?.includes('cooldown'))return 'COOLDOWN';
- if(['Structure & timing V12','Day trading V13'].includes(s.mode)&&/^Data hold/i.test(s.reason??''))return 'DATA HOLD';
+ if(['Structure & timing V12','Day trading V13','Day trading V14'].includes(s.mode)&&/^Data hold/i.test(s.reason??''))return 'DATA HOLD';
  if(s.watch)return s.watch.side+' WATCH';
- if(s.mode==='Structure & timing V10'||s.mode==='Structure & timing V12'||s.mode==='Day trading V13')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
+ if(s.mode==='Structure & timing V10'||s.mode==='Structure & timing V12'||s.mode==='Day trading V13'||s.mode==='Day trading V14')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
  if(!['Adaptive','Price Action','Responsive'].includes(s.mode)&&s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
  return 'WAIT';
 }
@@ -310,8 +310,8 @@ export function checkQuote(plan,decision,quote){
  if(!Number.isFinite(maxDrift)||!Number.isFinite(decision.atr15))return {ok:false,reason:'Volatility data unavailable.'};
  if(drift>maxDrift)return {ok:false,reason:'Quote moved beyond allowed entry drift; do not chase this candidate.',drift,maxDrift};
  if(risk<(plan.minRisk??decision.atr5*.5)||risk>(plan.maxRisk??decision.atr15*3)||(!Number.isNaN(Number(plan.level))&&plan.level!=null&&(quote-plan.level)*d<0))return {ok:false,reason:'Quote no longer meets structural stop or level rules.',drift,maxDrift};
- if(plan.ratios&&plan.structureLevels?.some(l=>(plan.id?.startsWith('v13:')||l.tf!=='1h')&&(l.price-quote)*d>0&&(l.price-quote)*d<risk))return {ok:false,reason:'Updated quote leaves insufficient room before nearby structure.',drift,maxDrift};
- if(plan.id?.startsWith('v13:')){
+ if(plan.ratios&&plan.structureLevels?.some(l=>(plan.id?.startsWith('v14:')?l.major:(plan.id?.startsWith('v13:')||l.tf!=='1h'))&&(l.price-quote)*d>0&&(l.price-quote)*d<risk+(plan.roomBuffer??0)))return {ok:false,reason:'Updated quote leaves insufficient room before nearby structure.',drift,maxDrift};
+ if(/^v1[34]:/.test(plan.id??'')){
   if(!Array.isArray(plan.targets)||plan.targets.length!==3||plan.targets.some((t,i)=>(t-quote)*d/risk<[1,1.5,2][i]-.02))return {ok:false,reason:'Current quote leaves insufficient reward to the original market-based targets.'};
   return {ok:true,reason:'Manual quote fits the original structure-based targets. Not verified against MT5.',drift,maxDrift,risk,targets:plan.targets};
  }
