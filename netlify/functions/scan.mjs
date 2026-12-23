@@ -1,8 +1,8 @@
-import {snapshot} from '../../provider-v9.mjs';
+import {snapshot} from '../../provider-v13.mjs';
 import {store,read,send} from '../../push-store.mjs';
 import {validSubscription} from '../../push-core.mjs';
 import {runBackgroundTest} from '../../push-test.mjs';
-import {runShared,eligible,KEY,PAUSE_KEY,bucket} from '../../shared-scan-v12.mjs';
+import {runShared,eligible,KEY,PAUSE_KEY,bucket} from '../../shared-scan-v13.mjs';
 // Once per minute in UTC envelope; DST-aware preferred sessions are checked below.
 export const config={schedule:'* 7-19 * * 1-5'};
 export default async()=>{
