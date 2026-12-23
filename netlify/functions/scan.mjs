@@ -2,7 +2,7 @@ import {snapshot} from '../../provider-v9.mjs';
 import {store,read,send} from '../../push-store.mjs';
 import {validSubscription} from '../../push-core.mjs';
 import {runBackgroundTest} from '../../push-test.mjs';
-import {runShared,eligible,KEY,PAUSE_KEY,bucket} from '../../shared-scan-v11.mjs';
+import {runShared,eligible,KEY,PAUSE_KEY,bucket} from '../../shared-scan-v12.mjs';
 // Once per minute in UTC envelope; DST-aware preferred sessions are checked below.
 export const config={schedule:'* 7-19 * * 1-5'};
 export default async()=>{
@@ -17,6 +17,8 @@ export default async()=>{
   if(process.env.SNOWRAIN_BACKGROUND_MINUTES==='5'&&new Date(now).getUTCMinutes()%5!==2)return new Response(null,{status:204});
   if(!eligible(now)&&!old?.paper?.some(x=>x.status==='pending'||x.status==='active'))return new Response(null,{status:204});
   if(old?.slot===bucket(now)&&old.stage==='done'&&!old.retryable)return new Response(null,{status:204});
+  const elapsed=Date.now()%60000;
+  if(elapsed<8000&&old?.snapshot&&now-old.snapshot.lastFullAt<59*60000)await new Promise(resolve=>setTimeout(resolve,8000-elapsed));
   await runShared(s,{snapshot,trigger:"scheduled",getSubscription,getPause:async()=>Number((await read(s,PAUSE_KEY))?.until)||0,send:(sub,p)=>send(s,sub,p)});
  }catch(e){console.warn('Scheduled scan unavailable',e?.name);}
  return new Response(null,{status:204});
