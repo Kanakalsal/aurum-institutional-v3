@@ -1,6 +1,6 @@
 import {authorised,validSubscription,subscriptionFingerprint,sameSubscription,pushFailure} from '../../push-core.mjs';
 import {store,read,keys,send} from '../../push-store.mjs';
-import {KEY} from '../../shared-scan-v11.mjs';
+import {KEY} from '../../shared-scan-v14.mjs';
 import {queueBackgroundTest,TEST_KEY} from '../../push-test.mjs';
 const reply=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 export default async req=>{
