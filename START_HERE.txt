@@ -1,27 +1,54 @@
-SNOWRAIN PRO V11 — FASTER PRICE REFERENCE & TIMING
+SNOWRAIN PRO V14 — RESPONSIVE STRUCTURE DAY TRADING
 
-1. Optional: export V10 research history (More > Export signal & research history).
-2. Extract this ZIP. Do not upload the ZIP itself to GitHub.
-3. Replace ALL files in your existing SNOWRAIN repository, preserving the
-   public/ and netlify/functions/ folders and root modules.
-   Commit as "SNOWRAIN V11 - live reference and timing".
-4. Wait for a successful Netlify production deployment.
-5. Open the existing production URL in Safari. Refresh and check PRO • V11.0.
-6. Open the Home Screen app, keep Scanner ON and Spot monitor checked.
-   The Gold API spot reference checks every 30 seconds while open; it needs no
-   new API key or subscription. It is NOT your MT5 bid or ask. The upper price
-   continues to show the Twelve Data scanned close used for the strategy.
-7. Health > Test signal engine (sample). Both artificial BUY/SELL fixtures
-   should pass. Alerts > Check status and repeat the server / closed-app tests.
-8. Compare the two prices and timestamps to MT5 at the same moment. If
-   the reference is stale it disappears. A large quote difference is a warning,
-   not proof that one provider is wrong. Always confirm your own executable
-   MT5 quote, spread, news and risk. Test on demo before relying on the signals.
+UPGRADE YOUR EXISTING APP (same GitHub repository and Netlify site)
+1. Export V13 research history first if you want to keep it (More > Export
+   signal & research history). V14 starts a separate candidate/paper ledger.
+   The iPhone's last recorded plan remains historical if previously saved.
+2. Extract the entire ZIP. Upload ALL files/folders to the existing SNOWRAIN
+   GitHub repository, preserving public/, netlify/functions/, tests/, tools/
+   and root files. Replace matching files. Do not upload only index.html.
+   Commit message: SNOWRAIN V14 - responsive structure and held triggers
+3. Wait for the Netlify production deployment. Open your EXISTING site URL
+   in Safari and refresh. The header must display PRO • V14.0. Open the
+   Home Screen app and refresh it too. Do not change or share passwords.
+4. Keep scanner ON. In Health > Test signal engine (sample), expect six
+   synthetic BUY/SELL passes. Check the latest scanner status and M15/H1/H4
+   timestamps. Tests are not evidence of live trading accuracy.
+5. Alerts > Check status, then test server and closed-app notification.
+   Existing access credentials, VAPID subscription and remembered login
+   are retained if valid. No new credentials or service required by V14.
+6. Export V14 research after several sessions to compare against V13.
+   Paper trade only while collecting results. WATCH is NOT an entry.
+   Historical entry/SL/TP remain in the main boxes, but fresh quote and
+   plan actions are disabled. Wait for the next distinct candidate.
 
-Existing Netlify keys, private access password and push registration are retained.
-Keep all secrets in Netlify environment variables, never in GitHub or chat.
-No iTick or OANDA credentials needed. Twelve Data remains the candle provider.
-V11 starts a new paper ledger; V10 history stays separate.
-Optional: SNOWRAIN_FAST_RETRY=1 allows a second foreground scan in a minute
-when the expected candle is missing and there is no candidate/watch.
-Leave OFF initially to preserve Twelve Data/Netlify credits.
+WHAT CHANGED
+- V13's entry window was 3 minutes for all frames. V14 accepts an original
+  confirmed closed M15/H1/H4 trigger for up to 12/25/45 minutes respectively,
+  only while the level and stop have held continuously, price is fresh and
+  within drift/extension bounds. No M1 or M5-originated trade patterns.
+- Local verified structure can support mixed H1/H4 bias. Both parent
+  timeframes opposing M15 remain a hold. Opposing context without a
+  confirmed reversal and supportive local structure remains a hold.
+- A major nearby barrier (H1/H4/daily or clustered M15 pivots) still blocks
+  TP1 if insufficient room. An isolated M15 pivot is a warning, not an
+  automatic veto. This is an experimental change: even a minor level can
+  reverse price. All targets are research projections, never guaranteed.
+- Keeps all V13 strategies: support/resistance, Fibonacci retracement,
+  previous-day high/low, HH/HL/LH/LL, BOS/CHoCH, AMD, liquidity sweep, FVG,
+  order block, trend/pullback and session/OTE OHLC proxies.
+- Same structural SL bounds and target reward floors: 0.8–3.2 ATR stop
+  (absolute stop floor $0.50/oz), TP1/2/3 at least 1R/1.5R/2R.
+  Mapped prices are held in paper outcomes and manual MT5 quote validation.
+  If market structure rules cannot be satisfied, no candidate is forced.
+- Same minute scan cadence, dedup, manual pause, risk calculator and push.
+  The report now correctly identifies itself as version 14.
+
+SAFETY / LIMITS
+Twelve Data supplies reference closed candles, NOT executable MT5 quotes.
+Feed quota/delay, provider data accuracy, Netlify scheduling and push
+delivery remain external. No broker integration or execution. Manual news,
+spread, exposure, contract size and remaining account limits must be checked.
+No new paid service is introduced. Existing provider restrictions can apply.
+Never trade solely from app alerts. V14 code was tested offline; no live
+provider or live push verified. No proven win rate or daily signal quota.
