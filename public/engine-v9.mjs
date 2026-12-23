@@ -6,8 +6,8 @@ const dt=x=>Date.parse(x.time), hi=a=>Math.max(...a.map(x=>x.high)),lo=a=>Math.m
 const side=d=>d===1?'BUY':'SELL',check=(name,ok,weight)=>({name,ok:!!ok,weight});
 function direction(a){if(a.length<24)return 0;const f=ema(a,9),s=ema(a,21),p=a.at(-1).close;return p>f&&f>s?1:p<f&&f<s?-1:0;}
 export function tradingWindow(now){return weeklyOpen(now)&&session(now)!=='Outside preferred window';}
-export function detect(rows,tf){
- const a=contiguousTail(rows,tf).slice(-180),out=[];if(a.length<24)return out;
+export function detect(rows,tf,validatedHistory=false){
+ const a=(validatedHistory?rows:contiguousTail(rows,tf)).slice(-180),out=[];if(a.length<24)return out;
  const n=a.length-1,x=a[n],prev=a[n-1],hist=a.slice(0,-1),v=atr(hist,14);if(!(v>0))return out;
  const st=structure(hist),zones=activeZones(hist,tf),recent=a.slice(-9,-1),range=x.high-x.low;
  for(const d of [1,-1]){

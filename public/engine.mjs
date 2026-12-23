@@ -82,7 +82,7 @@ const dt=x=>Date.parse(x.time);
 const consecutive=(a,tf,n)=>a.slice(-n).every((x,i,z)=>!i||dt(x)-dt(z[i-1])===TF[tf]*60000);
 export function regimeOf(c){const a=c['15m'],b=trend(c['1h']),h=trend(c['4h']),t=trend(a),v=atr(a),base=atr(a.slice(0,-14),28);const volatile=v>base*1.65;const width=hi(a.slice(-12))-lo(a.slice(-12));return {name:volatile?'HIGH VOLATILITY':b&&b===h&&t===b?(b===1?'BULL TREND':'BEAR TREND'):!b&&!h&&width<=v*6?'RANGE':'TRANSITION',dir:b&&b===h&&t===b?b:0,volatile};}
 // A setup can qualify only after a later closed retest. Each detector returns its own anchor and stop.
-export function patterns(c,d){const a=c['15m'],m=c['5m'],x=m.at(-1),v=atr(m),av=atr(a),out={};const n=m.length-1;
+export function patterns(c,d,entryTf="5m",higherTf="15m"){const a=c['15m'],m=c['5m'],x=m.at(-1),v=atr(m),av=atr(a),out={};const n=m.length-1;
  const reclaim=level=>(x.close-level)*d>=v*.08&&directional(x,d)>=v*.12;
  const retest=level=>cross(x,level+d*v*.18,d)&&(d===1?x.low>=level-v*.4:x.high<=level+v*.4)&&reclaim(level);
  const stop=level=>d===1?Math.min(level,x.low):Math.max(level,x.high);
@@ -101,8 +101,8 @@ export function patterns(c,d){const a=c['15m'],m=c['5m'],x=m.at(-1),v=atr(m),av=
  }}
  // Reversal: earlier 15m sweep with reclaim, then current 5m swing reversal and retest.
  for(let i=a.length-1;i>=a.length-4;i--){const b=a[i],level=opposite(a.slice(i-12,i),d),wick=opposite([b],d);if((level-wick)*d<av*.12||(b.close-level)*d<av*.05)continue;
- const after=m.filter(z=>dt(z)>=closeTime(b,'15m'));if(after.length<2||after.some(z=>(opposite([z],d)-wick)*d<=0))continue;
- const bos=out['BOS / momentum retest'];if(bos&&Date.parse(bos.anchor)>=closeTime(b,'15m')){add('Liquidity sweep / CHoCH proxy',b.time,bos.level,stop(wick));const range=a.slice(i-12,i);if(hi(range)-lo(range)<=av*6)add('Range sweep reversal',b.time,bos.level,stop(wick));}
+ const after=m.filter(z=>dt(z)>=closeTime(b,higherTf));if(after.length<2||after.some(z=>(opposite([z],d)-wick)*d<=0))continue;
+ const bos=out['BOS / momentum retest'];if(bos&&Date.parse(bos.anchor)>=closeTime(b,higherTf)){add('Liquidity sweep / CHoCH proxy',b.time,bos.level,stop(wick));const range=a.slice(i-12,i);if(hi(range)-lo(range)<=av*6)add('Range sweep reversal',b.time,bos.level,stop(wick));}
  }
  // Support/resistance: repeated earlier touches of the same 15m range edge then 5m reclaim.
  const r=a.slice(-17,-1),level=opposite(r,d),touches=r.filter(z=>Math.abs(opposite([z],d)-level)<=av*.25).length;
@@ -114,9 +114,9 @@ export function patterns(c,d){const a=c['15m'],m=c['5m'],x=m.at(-1),v=atr(m),av=
 }
 const clockParts=(t,zone)=>Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(t).map(p=>[p.type,p.value]));
 const clock=(t,zone)=>{const p=clockParts(t,zone);return {date:`${p.year}-${p.month}-${p.day}`,min:+p.hour*60+ +p.minute};};
-function sessionPatterns(c,d,now,p){const m=c['5m'],x=m.at(-1),v=atr(m),l=clock(now,'Europe/London'),ny=clock(now,'America/New_York');const out={};
+export function sessionPatterns(c,d,now,p,entryTf='5m'){const m=c['5m'],x=m.at(-1),v=atr(m),l=clock(now,'Europe/London'),ny=clock(now,'America/New_York');const out={};
  // London opening range: actual local 08:00–08:30 candles, breakout then retest.
- if(l.min>=510&&l.min<660){const opening=m.filter(z=>{const q=clock(dt(z),'Europe/London');return q.date===l.date&&q.min>=480&&q.min<510;});const bos=p['BOS / momentum retest'];if(opening.length===6&&consecutive(opening,'5m',6)&&bos){const edge=extreme(opening,d);if(Date.parse(bos.anchor)>=closeTime(opening.at(-1),'5m')&&(x.close-edge)*d>v*.08&&cross(x,edge+d*v*.2,d)&&Math.abs(bos.level-edge)<=v*.5)out['London opening range retest']={...bos,anchor:l.date,level:edge};}}
+ if(l.min>=510&&l.min<660){const opening=m.filter(z=>{const q=clock(dt(z),'Europe/London');return q.date===l.date&&q.min>=480&&q.min<510;});const bos=p['BOS / momentum retest'];if(opening.length===30/TF[entryTf]&&consecutive(opening,entryTf,30/TF[entryTf])&&bos){const edge=extreme(opening,d);if(Date.parse(bos.anchor)>=closeTime(opening.at(-1),entryTf)&&(x.close-edge)*d>v*.08&&cross(x,edge+d*v*.2,d)&&Math.abs(bos.level-edge)<=v*.5)out['London opening range retest']={...bos,anchor:l.date,level:edge};}}
  // NY reversal and Silver Bullet-style timing filters are explicitly proxies, not full ICT definitions.
  if(ny.min>=480&&ny.min<660&&p['Liquidity sweep / CHoCH proxy'])out['New York sweep reversal']={...p['Liquidity sweep / CHoCH proxy']};
  if(ny.min>=600&&ny.min<660&&p['FVG mitigation']&&p['Liquidity sweep / CHoCH proxy'])out['ICT Silver Bullet-style sweep + FVG']={...p['FVG mitigation']};
@@ -298,9 +298,9 @@ export function displayStatus(s){
  if(s.plan&&['BUY','SELL'].includes(s.signal))return s.signal;
  if(s.reason?.includes('candidate tracked'))return 'TRACKING';
  if(s.reason?.includes('cooldown'))return 'COOLDOWN';
- if(s.mode==='Structure & timing V12'&&/^Data hold/i.test(s.reason??''))return 'DATA HOLD';
+ if(['Structure & timing V12','Day trading V13'].includes(s.mode)&&/^Data hold/i.test(s.reason??''))return 'DATA HOLD';
  if(s.watch)return s.watch.side+' WATCH';
- if(s.mode==='Structure & timing V10'||s.mode==='Structure & timing V12')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
+ if(s.mode==='Structure & timing V10'||s.mode==='Structure & timing V12'||s.mode==='Day trading V13')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
  if(!['Adaptive','Price Action','Responsive'].includes(s.mode)&&s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
  return 'WAIT';
 }
@@ -310,6 +310,10 @@ export function checkQuote(plan,decision,quote){
  if(!Number.isFinite(maxDrift)||!Number.isFinite(decision.atr15))return {ok:false,reason:'Volatility data unavailable.'};
  if(drift>maxDrift)return {ok:false,reason:'Quote moved beyond allowed entry drift; do not chase this candidate.',drift,maxDrift};
  if(risk<(plan.minRisk??decision.atr5*.5)||risk>(plan.maxRisk??decision.atr15*3)||(!Number.isNaN(Number(plan.level))&&plan.level!=null&&(quote-plan.level)*d<0))return {ok:false,reason:'Quote no longer meets structural stop or level rules.',drift,maxDrift};
- if(plan.ratios&&plan.structureLevels?.some(l=>l.tf!=='1h'&&(l.price-quote)*d>0&&(l.price-quote)*d<risk))return {ok:false,reason:'Updated quote leaves insufficient room before nearby structure.',drift,maxDrift};
+ if(plan.ratios&&plan.structureLevels?.some(l=>(plan.id?.startsWith('v13:')||l.tf!=='1h')&&(l.price-quote)*d>0&&(l.price-quote)*d<risk))return {ok:false,reason:'Updated quote leaves insufficient room before nearby structure.',drift,maxDrift};
+ if(plan.id?.startsWith('v13:')){
+  if(!Array.isArray(plan.targets)||plan.targets.length!==3||plan.targets.some((t,i)=>(t-quote)*d/risk<[1,1.5,2][i]-.02))return {ok:false,reason:'Current quote leaves insufficient reward to the original market-based targets.'};
+  return {ok:true,reason:'Manual quote fits the original structure-based targets. Not verified against MT5.',drift,maxDrift,risk,targets:plan.targets};
+ }
  return {ok:true,reason:'Manual quote fits the demo candidate’s technical entry bounds. Not verified against MT5.',drift,maxDrift,risk,targets:(plan.ratios??[1,2,3]).map(r=>+(quote+d*r*risk).toFixed(2))};
 }
