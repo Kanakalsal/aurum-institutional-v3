@@ -298,8 +298,9 @@ export function displayStatus(s){
  if(s.plan&&['BUY','SELL'].includes(s.signal))return s.signal;
  if(s.reason?.includes('candidate tracked'))return 'TRACKING';
  if(s.reason?.includes('cooldown'))return 'COOLDOWN';
+ if(s.mode==='Structure & timing V12'&&/^Data hold/i.test(s.reason??''))return 'DATA HOLD';
  if(s.watch)return s.watch.side+' WATCH';
- if(s.mode==='Structure & timing V10')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
+ if(s.mode==='Structure & timing V10'||s.mode==='Structure & timing V12')return /^Data hold/i.test(s.reason??'')?'DATA HOLD':'WAIT';
  if(!['Adaptive','Price Action','Responsive'].includes(s.mode)&&s.opportunities?.some(o=>o.developing)&&!s.reason?.includes('Device storage unavailable')&&!s.reason?.includes('Opposing qualified')&&!s.opportunities.every(o=>o.checks?.some(c=>c.name.includes('gate')&&!c.ok)))return 'WATCH';
  return 'WAIT';
 }

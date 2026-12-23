@@ -1,14 +1,14 @@
-import {analyseV11} from './engine-v11.mjs?v=110';
+import {analyseV12} from './engine-v12.mjs?v=120';
 import {SPOT_URL,POLL_MS,parseSpot,spotStatus,compareSpot,referenceMovement} from './spot-reference.mjs?v=110';
 import {engineSelfTest} from './sample-v10.mjs?v=110';
 import {orderBlocks} from './zones-v9.mjs?v=90';
 import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=90';
-import {replay} from './replay.mjs?v=110';
+import {replay} from './replay.mjs?v=120';
 import {size,displayStatus,checkQuote,session} from './engine.mjs?v=100';
-import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock-v11.mjs?v=110';
+import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock-v12.mjs?v=120';
 const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const mode=$('mode');mode.value=get('snowrain-v110-replay-mode','Structure & timing V11');if(!['Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Structure & timing V11';mode.onchange=()=>{put('snowrain-v110-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
+const mode=$('mode');mode.value=get('snowrain-v120-replay-mode','Structure & timing V12');if(!['Structure & timing V12','Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Structure & timing V12';mode.onchange=()=>{put('snowrain-v120-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let signalLog=[];
 function historicalText(x){
  return `${new Date(x.at).toLocaleString()} · ${x.side} · ${x.strategy}\nEntry ${fmt(x.entry)} | SL ${fmt(x.stop)}\nTP1 ${fmt(x.targets?.[0])} · TP2 ${fmt(x.targets?.[1])} · TP3 ${fmt(x.targets?.[2])}\n${x.delivery??'Delivery unknown'}`;
@@ -24,7 +24,7 @@ function paintEntry(p){
  for(const [id,v] of [['stopDistance',p?.stop],['tp1Distance',p?.targets?.[0]],['tp2Distance',p?.targets?.[1]],['tp3Distance',p?.targets?.[2]]])$(id).textContent=active&&Number.isFinite(v)?fmt(Math.abs(v-p.entry))+' USD/oz':'—';
  const room=$('roomNote');room.hidden=!active||!Number.isFinite(p.roomToTarget)||p.roomToTarget>=2;room.textContent=room.hidden?'':'Nearby historical level before TP3 ('+fmt(p.roomToTarget)+'R). Targets are projections, not guaranteed. ';
  $('entryGrid').classList.toggle('inactive',!active);$('lastCandidate').hidden=active;
- $('planFreshness').textContent=active?p.side+' · demo candidate · stop '+fmt(Math.abs(p.entry-p.stop))+' USD/oz':'No fresh candidate';
+ $('planFreshness').textContent=active?p.side+' · '+(p.timing??'demo candidate')+' · stop '+fmt(Math.abs(p.entry-p.stop))+' USD/oz':'No fresh candidate';
 }
 function paintDirection(d,historical=false){
  const e=$('marketDirection');
@@ -34,9 +34,9 @@ function paintDirection(d,historical=false){
 }
 function simpleNote(s,status=''){
  if(status.startsWith('PAUSED'))return 'Alerts paused manually.';
- if(s.plan)return s.plan.strategy+' · Confirmed technical demo candidate. Check MT5 quote, news and risk.';
+ if(s.plan)return s.plan.strategy+' · Confirmed technical demo candidate. Check MT5 quote, news, open exposure and risk; not an instruction to add a trade.';
  if(s.reason?.includes('candidate tracked'))return 'Tracking one demo candidate until stop, TP3 (2R) or expiry.'+(s.watch?' '+s.watch.side+' WATCH: '+s.watch.strategy+' — not a new entry.':'');
- if(s.reason?.includes('already recorded'))return 'This setup has already been recorded. Waiting for a distinct setup.';
+ if(s.reason?.includes('already recorded'))return 'Duplicate / same-side cooldown. Waiting for a distinct setup.';
  if(s.reason?.includes('Opposing'))return 'BUY and SELL setups conflict. Waiting.';
  if(s.watch)return s.watch.side+' WATCH · Possible setup, not a confirmed entry. '+(s.watch.strategy??'')+' · '+(s.watch.reason??'');
  if(s.session==='Outside preferred window')return 'Outside the preferred signal session.';
@@ -98,7 +98,7 @@ function renderDiagnostics(j){
  const stats=j.stats??{},snap=j.snapshot;
  $('feedMode').textContent=snap?.mode??'—';$('fullCheck').textContent=date(snap?.lastFullAt);$('apiCount').textContent=String(stats.requests??0);$('retryCount').textContent=String(stats.retries??0);
  $('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'No manual pause';
- const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet ${Number(p.net??0).toFixed(2)}R · Drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV11 starts a fresh paper ledger; outcomes use the full 2R position.`;
+ const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet observation R ${Number(p.net??0).toFixed(2)} · Sequential drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV12 tracks distinct demo setups independently; outcomes use the full 2R position. Overlapping observations are NOT portfolio results.`;
  $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+(t.mode??'Legacy')+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
  $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
@@ -108,6 +108,9 @@ function renderDiagnostics(j){
  const target=$('freshness');target.replaceChildren();
  for(const [tf,q] of Object.entries(j.audit??{})){const row=document.createElement('div');row.className='fresh-row';const a=document.createElement('strong'),b=document.createElement('span'),c=document.createElement('span');a.textContent=tf;b.textContent=date(q.actual)+' / '+date(q.expected);c.className=(q.missing||q.recentMismatch?'warning':'buy');c.textContent=q.recentMismatch?'Rebuilt / diff':q.missing?'Lag '+q.missing:q.derived?'Rebuilt '+q.derived:'OK';row.append(a,b,c);target.append(row);}
  if(!target.children.length)target.textContent='Awaiting audited market data.';
+ const d=j.decision?.diagnostics;
+ const f=j.audit?.['1m'];$('setupStatus').textContent=d?d.evaluated+' setups checked · '+d.qualified+' technical passes'+(d.blockers?.length?' · Main blocker: '+d.blockers[0][0]:''):j.status??'Awaiting first validated scan';
+ $('setupHealth').textContent=(f?'Latest M1 source age: '+(f.ageSec??'—')+'s · '+(f.missing??'—')+' candle(s) behind. ':'')+(d?d.evaluated+' setups assessed; '+d.qualified+' passed. '+(d.blockers?.length?d.blockers.map(([name,count])=>name+' ('+count+')').join('; '):'No failed technical checks.'):j.status??'No decision yet')+' · Recovery retries today: '+(j.retriesToday??0)+'/24';
  $('qualityNote').textContent=[...(j.problems??[]),...(j.warnings??[])].join(' · ')||'M1 feed checked; higher intervals use complete lower-timeframe bars where available.';
 }
 // One foreground timer, one in-flight request. Resume on app wake or connection recovery.
@@ -148,6 +151,7 @@ function expireMarket(){
  if(current){expiredDecision={at:current.at,hadCandidate:!!current.plan,direction:current.marketDirection??current.bias?.['5m']};current=null;}
  if(!expiredDecision)return;paintTimeframes(null);
  const now=Date.now(),nextAt=lastServer?.nextAt;
+ $('setupStatus').textContent='Last decision expired — awaiting next validated scan.';
  const state=waitingState(now,nextAt,expiredDecision.hadCandidate);
  if(expiredDecision.shown===state)return;expiredDecision.shown=state;paintDirection(expiredDecision.direction,true);
  $('signal').textContent=state;$('signal').className='pill';
@@ -159,7 +163,7 @@ function expireMarket(){
  const stamp='Last 1m close · '+new Date(expiredDecision.at).toLocaleString()+' · historical';
  $('stamp').textContent=stamp;
 }
-$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV11);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
+$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV12);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
 function scheduleScan(failed=false){
  clearTimeout(timer);timer=null;pollAt=null;
  if(!scanning||!canAuthenticate()||authBlocked||document.hidden)return;
@@ -179,13 +183,16 @@ async function refresh(){
   const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
   if(r.status===401||r.status===403){$('loginDrawer').open=true;authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
   if(!r.ok)throw Error(j.error||'Server error');
-  if(j.version!==11||j.revision!=='11.0')throw Error('Deploy all SNOWRAIN PRO V11 files, including the Netlify backend.');
+  if(j.version!==12||j.revision!=='12.0')throw Error('Deploy all SNOWRAIN PRO V12 files, including the Netlify backend.');
   phoneError=null;authBlocked=false;lastFetchAt=Date.now();
   if(j.sessionRemembered){$('loginDrawer').open=false;remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
   raw=j.snapshot?.candles??null;renderDiagnostics(j);
   if(j.stage==='running'){clearMarket(j.status);$('signal').textContent='SCANNING';return;}
   const s=j.decision;
   if(!s){clearMarket(j.status);if(j.problems?.length)$('marketnote').textContent=j.status+' · Open Health for feed details.';$('signal').textContent=j.status.startsWith('DATA')?'DATA HOLD':j.status.startsWith('PAUSED')?'PAUSED':j.status.startsWith('SESSION CLOSED')?'SESSION CLOSED':j.status.includes('ERROR')?'SCAN ERROR':'WAIT';return;}
+  if(/^Data hold/i.test(s.reason??'')){
+   clearMarket(s.reason+' · Open Health for exact candle timestamps.');$('signal').textContent='DATA HOLD';return;
+  }
   render(s);
   if(j.status.startsWith('PAUSED')){paintTimeframes(null);paintDirection(s.marketDirection??s.bias?.['5m'],true);$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}
   $('marketnote').textContent=simpleNote(s,j.status);
@@ -195,7 +202,7 @@ async function refresh(){
    if(put('snowrain-v82-last-watch',s.watch.id))await notify('SNOWRAIN · '+s.watch.side+' WATCH — not an entry',s.watch.strategy+' · check for confirmation in app.',s.watch.id);
   }
   if(s.plan&&!j.background&&s.plan.id!==get('snowrain-v8-last-alert','')){if(put('snowrain-v8-last-alert',s.plan.id))await notify('SNOWRAIN · '+s.signal,'Demo · Entry '+fmt(s.plan.entry)+' · SL '+fmt(s.plan.stop)+' · TP '+s.plan.targets.map(fmt).join(' / ')+' · verify in app.',s.plan.id);}
- }catch(e){failed=true;phoneError=e.message;raw=null;clearMarket('CONNECTION — '+e.message);$('signal').textContent=authBlocked?'ACCESS':'CONNECTION';}
+ }catch(e){failed=true;phoneError=e.message;raw=null;$('setupStatus').textContent='Connection unavailable';clearMarket('CONNECTION — '+e.message);$('signal').textContent=authBlocked?'ACCESS':'CONNECTION';}
  finally{const changed=credentials()&&credentials()!==fetchingToken;busy=false;fetchingToken=null;$('refresh').disabled=false;if(changed)authBlocked=false;paintClock();if(changed&&scanning&&!document.hidden)void refresh();else scheduleScan(failed);}
 }
 $('refresh').onclick=refresh;
@@ -299,4 +306,4 @@ $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
 $('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
-$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:11,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:12,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};

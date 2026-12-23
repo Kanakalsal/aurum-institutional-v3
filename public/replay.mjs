@@ -1,3 +1,4 @@
+import {analyseV12,MODE as MODE12} from './engine-v12.mjs?v=120';
 import {analyseV11,MODE as MODE11} from './engine-v11.mjs?v=110';
 import {replayV10} from './replay-v10.mjs?v=110';
 import {analyseV9,tradingWindow} from './engine-v9.mjs?v=90';
@@ -8,6 +9,7 @@ import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=90';
 import {reconcile} from './feed.mjs?v=90';
 const ms=60000,dt=x=>Date.parse(x.time);
 export function replay(raw,now,mode,cost=.3,delay=0){
+ if(mode===MODE12)return replayV10(raw,now,cost,delay,analyseV12,MODE12,true);
  if(mode===MODE11)return replayV10(raw,now,cost,delay,analyseV11,MODE11);
  if(mode==='Structure & timing V10')return replayV10(raw,now,cost,delay);
  if(!Number.isFinite(cost)||cost<0||!Number.isFinite(delay)||delay<0||delay>300)throw Error('Check cost and simulated delay (0–300 seconds)');
