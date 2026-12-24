@@ -1,14 +1,15 @@
-import {analyseV14} from './engine-v14.mjs?v=140';
+import {analyseV15} from './engine-v15.mjs?v=150';
+import {tradingWindow,marketSession} from './session-v15.mjs?v=150';
 import {SPOT_URL,POLL_MS,parseSpot,spotStatus,compareSpot,referenceMovement} from './spot-reference.mjs?v=110';
 import {engineSelfTest} from './sample-v13.mjs?v=130';
 import {orderBlocks} from './zones-v9.mjs?v=90';
 import {structure,sessionLevels,fairValueGaps,candlePressure} from './structure.mjs?v=90';
-import {replay} from './replay.mjs?v=140';
-import {size,displayStatus,checkQuote,session} from './engine.mjs?v=140';
+import {replay} from './replay.mjs?v=150';
+import {size,displayStatus,checkQuote,session} from './engine.mjs?v=150';
 import {isExpired,nextWindow,nextPoll,waitingState,countdown} from './scan-clock-v12.mjs?v=120';
 const $=id=>document.getElementById(id),fmt=x=>Number(x).toFixed(2),money=x=>'$'+fmt(x);let raw=null,current=null,reg=null,busy=false,timer=null,riskResult=null,lastServer=null,pollAt=null,phoneError=null,lastFetchAt=null,expiredDecision=null,authBlocked=false,fetchingToken=null;
 const get=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
-const mode=$('mode');mode.value=get('snowrain-v140-replay-mode','Day trading V14');if(!['Day trading V14','Day trading V13','Structure & timing V12','Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Day trading V14';mode.onchange=()=>{put('snowrain-v140-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
+const mode=$('mode');mode.value=get('snowrain-v150-replay-mode','Day trading V15');if(!['Day trading V15','Day trading V14','Day trading V13','Structure & timing V12','Structure & timing V11','Structure & timing V10','Multi-timeframe V9','Responsive','Price Action','Adaptive','Conservative','Balanced','Aggressive'].includes(mode.value))mode.value='Day trading V15';mode.onchange=()=>{put('snowrain-v150-replay-mode',mode.value);$('testout').textContent='Replay mode changed. Run a new replay.';};
 let mappedRiskPlan=null;
 let signalLog=[],lastRecorded=get('snowrain-v130-last-entry',null);
 const validPlan=p=>p&&['BUY','SELL'].includes(p.side)&&[p.entry,p.stop,...(p.targets??[])].every(Number.isFinite)&&p.targets?.length===3;
@@ -46,7 +47,7 @@ function simpleNote(s,status=''){
  if(s.reason?.includes('already recorded'))return 'Duplicate / same-side cooldown. Waiting for a distinct setup.';
  if(s.reason?.includes('Opposing'))return 'BUY and SELL setups conflict. Waiting.';
  if(s.watch)return s.watch.side+' WATCH · Possible setup, not a confirmed entry. '+(s.watch.strategy??'')+' · '+(s.watch.reason??'');
- if(s.session==='Outside preferred window')return 'Outside the preferred signal session.';
+ if(s.reason?.includes('Market closed / rollover'))return s.reason;
  if(s.reason?.includes('Fresh non-chasing')||s.reason?.includes('non-chasing entry'))return 'Waiting — setup is absent or entry is no longer within bounds.';
  return s.reason??'No confirmed entry yet. Next scan will check again.';
 }
@@ -105,7 +106,7 @@ function renderDiagnostics(j){
  const stats=j.stats??{},snap=j.snapshot;
  $('feedMode').textContent=snap?.mode??'—';$('fullCheck').textContent=date(snap?.lastFullAt);$('apiCount').textContent=String(stats.requests??0);$('retryCount').textContent=String(stats.retries??0);
  $('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'No manual pause';
- const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet observation R ${Number(p.net??0).toFixed(2)} · Sequential drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nV14 tracks distinct demo setups independently; outcomes use the full mapped TP3 position. Overlapping observations are NOT portfolio results.`;
+ const p=j.paperStats??{};$('paperStats').textContent=`${p.completed??0} completed · ${p.wins??0} wins · ${p.active??0} pending/open\nNet observation R ${Number(p.net??0).toFixed(2)} · Sequential drawdown ${Number(p.drawdown??0).toFixed(2)}R\nSkipped ${p.skipped??0} · Unresolved ${p.unresolved??0}\n${(p.completed??0)<50?'Collecting evidence — insufficient sample to judge an edge.':'Review outcomes across market regimes; historical or paper results are not a guarantee.'}\nTP1 / TP2 / TP3 reached: ${(p.tpHits??[0,0,0]).join(' / ')}\nCombined retained V14 / V15 research history. Distinct demo setups are tracked independently; outcomes use the full mapped TP3 position. Overlapping observations are NOT portfolio results.`;
  $('paperLog').textContent=(j.paper??[]).slice(-25).reverse().map(t=>date(t.createdAt)+' · '+t.side+' · '+t.strategy+' · '+(t.mode??'Legacy')+' · '+t.status+(Number.isFinite(t.r)?' · '+t.r.toFixed(2)+'R':'')+(t.reason?' · '+t.reason:'')).join('\n')||'No tracked forward demo candidates yet.';
 
  $('scanState').textContent=j.stage==='running'?'Scanning':j.background?'Server push configured':'Foreground only';
@@ -148,8 +149,8 @@ function paintClock(){
  const now=Date.now(),nextAt=lastServer?.nextAt??nextWindow(now),at=current?.at??expiredDecision?.at??lastServer?.audit?.["1m"]?.actual;
  $('countdown').textContent=countdown(now,nextAt);
  $('dataAge').textContent=Number.isFinite(at)?Math.max(0,Math.floor((now-at)/60000))+'m '+String(Math.max(0,Math.floor((now-at)/1000))%60).padStart(2,'0')+'s':'—';
- const w=session(now),weekday=new Date(now).getUTCDay();
- $('sessionStatus').textContent=weekday===0||weekday===6?'Weekend · no new demo entries':w==='Outside preferred window'?'Outside preferred signal window · background scan may be idle':w+' session · new demo candidates permitted by other checks';
+ const w=marketSession(now);
+ $('sessionStatus').textContent=w.open?w.label+' · '+(w.preferred?'Preferred session':'Expanded session')+' · scanning permitted if all other checks pass':w.label+' · no new demo entries';
  paintSpot();
  paintLogin();
  $('phoneStatus').textContent=busy?'Checking…':!canAuthenticate()?'Password required':authBlocked?'Access rejected':phoneError?'Retry pending / unavailable':lastFetchAt?'Last retrieved '+date(lastFetchAt):'Ready';
@@ -170,12 +171,12 @@ function expireMarket(){
  const stamp='Reference price close · '+new Date(expiredDecision.at).toLocaleString()+' · historical';
  $('stamp').textContent=stamp;
 }
-$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV14);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
+$('selfTest').onclick=()=>{const e=$('selfTestResult');e.hidden=false;try{const checks=engineSelfTest(analyseV15);e.textContent='SAMPLE DATA ONLY · '+checks.map(x=>x.expected+' '+(x.pass?'PASS':'FAIL')+' ('+x.tf+')').join(' · ')+' · This tests the algorithm, not your live connection or profitability.';}catch(err){e.textContent='Sample test failed: '+err.message;}};
 function scheduleScan(failed=false){
  clearTimeout(timer);timer=null;pollAt=null;
  if(!scanning||!canAuthenticate()||authBlocked||document.hidden)return;
  const now=Date.now();
- if(session(now)==='Outside preferred window'||[0,6].includes(new Date(now).getUTCDay())){timer=setTimeout(()=>scheduleScan(),60000);return;}
+ if(!tradingWindow(now)){timer=setTimeout(()=>scheduleScan(),60000);return;}
  pollAt=nextPoll(now,failed?null:lastServer?.nextAt,lastServer?.stage,failed);
  timer=setTimeout(()=>{if(scanning&&!document.hidden&&canAuthenticate()&&!authBlocked)void refresh();},Math.max(100,pollAt-now));
 }
@@ -190,7 +191,7 @@ async function refresh(){
   const r=await fetch('/api/market/snapshot',{cache:'no-store',credentials:'same-origin',headers:authHeaders(),signal:AbortSignal.timeout(35000)}),j=await r.json();
   if(r.status===401||r.status===403){$('loginDrawer').open=true;authBlocked=true;if(!fetchingToken&&remembered){remembered=false;put('snowrain-v81-remembered',false);}}
   if(!r.ok)throw Error(j.error||'Server error');
-  if(j.version!==14||j.revision!=='14.0')throw Error('Deploy all SNOWRAIN PRO V14 files, including the Netlify backend.');
+  if(j.version!==15||j.revision!=='15.0')throw Error('Deploy all SNOWRAIN PRO V15 files, including the Netlify backend.');
   phoneError=null;authBlocked=false;lastFetchAt=Date.now();
   if(j.sessionRemembered){$('loginDrawer').open=false;remembered=true;put('snowrain-v81-remembered',true);rememberDevice.checked=true;if($('token').value.trim()===fetchingToken)$('token').value='';}
   raw=j.snapshot?.candles??null;renderDiagnostics(j);
@@ -313,4 +314,4 @@ $('importReplay').onchange=async()=>{try{const f=$('importReplay').files[0];if(!
 $('exportHistory').onclick=()=>{if(!raw){$('testout').textContent='Refresh market first to export candles.';return;}const u=URL.createObjectURL(new Blob([JSON.stringify({candles:raw,diagnostic:lastServer?{at:lastServer.at,status:lastServer.status,audit:lastServer.audit,events:lastServer.events}:null},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-candles-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 
 $('pauseApply').onclick=async()=>{if(!canAuthenticate()){$('pauseStatus').textContent='Enter your private password in Market Desk.';return;}try{const r=await fetch('/api/market/snapshot',{method:'POST',credentials:'same-origin',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({pauseMinutes:Number($('pauseDuration').value)}),cache:'no-store'}),j=await r.json();if(!r.ok)throw Error(j.error||'Pause unavailable');$('pauseStatus').textContent=j.pauseUntil>Date.now()?'Paused until '+date(j.pauseUntil):'Resumed; next scan window';if(j.pauseUntil>Date.now()&&current){current=null;expiredDecision=null;$('signal').textContent='PAUSED';$('usePlan').disabled=true;$('brokerQuote').disabled=true;$('plan').textContent='';paintEntry(null);}await refresh();}catch(e){$('pauseStatus').textContent=e.message;}};
-$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:14,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-v14-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+$('exportReport').onclick=()=>{if(!lastServer){$('paperStats').textContent='Refresh market first.';return;}const j=lastServer;const u=URL.createObjectURL(new Blob([JSON.stringify({version:15,at:j.at,stats:j.stats,events:j.events,candidates:j.candidates,watches:j.watches,paper:j.paper,paperStats:j.paperStats,adaptivePaperStats:j.adaptivePaperStats,priceActionPaperStats:j.priceActionPaperStats,responsivePaperStats:j.responsivePaperStats},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download='snowrain-v15-research-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);};

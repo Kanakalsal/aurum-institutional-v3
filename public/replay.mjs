@@ -1,9 +1,10 @@
+import {analyseV15,MODE as MODE15,tradingWindow as windowV15} from './engine-v15.mjs?v=150';
 import {analyseV14,MODE as MODE14} from './engine-v14.mjs?v=140';
 import {analyseV13,MODE as MODE13} from './engine-v13.mjs?v=130';
 import {reconcileV13} from './feed-v13.mjs?v=130';
 import {analyseV12,MODE as MODE12} from './engine-v12.mjs?v=120';
 import {analyseV11,MODE as MODE11} from './engine-v11.mjs?v=110';
-import {replayV10} from './replay-v10.mjs?v=140';
+import {replayV10} from './replay-v10.mjs?v=150';
 import {analyseV9,tradingWindow} from './engine-v9.mjs?v=90';
 import {reconcileV9} from './feed-v9.mjs?v=90';
 // Live-paced historical research: not a forecast. No historical feed-arrival or bid/ask data;
@@ -12,6 +13,7 @@ import {analyse,closed,closeTime,TF,session} from './engine.mjs?v=90';
 import {reconcile} from './feed.mjs?v=90';
 const ms=60000,dt=x=>Date.parse(x.time);
 export function replay(raw,now,mode,cost=.3,delay=0){
+ if(mode===MODE15)return replayV10(raw,now,cost,delay,analyseV15,MODE15,true,reconcileV13,['1d'],15,windowV15);
  if(mode===MODE14)return replayV10(raw,now,cost,delay,analyseV14,MODE14,true,reconcileV13,['1d'],15);
  if(mode===MODE13)return replayV10(raw,now,cost,delay,analyseV13,MODE13,true,reconcileV13,['1d'],15);
  if(mode===MODE12)return replayV10(raw,now,cost,delay,analyseV12,MODE12,true);
