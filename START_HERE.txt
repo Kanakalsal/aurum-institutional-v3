@@ -1,54 +1,54 @@
-SNOWRAIN PRO V14 — RESPONSIVE STRUCTURE DAY TRADING
+SNOWRAIN PRO V15 — ALL ACTIVE SESSIONS
 
-UPGRADE YOUR EXISTING APP (same GitHub repository and Netlify site)
-1. Export V13 research history first if you want to keep it (More > Export
-   signal & research history). V14 starts a separate candidate/paper ledger.
-   The iPhone's last recorded plan remains historical if previously saved.
-2. Extract the entire ZIP. Upload ALL files/folders to the existing SNOWRAIN
-   GitHub repository, preserving public/, netlify/functions/, tests/, tools/
-   and root files. Replace matching files. Do not upload only index.html.
-   Commit message: SNOWRAIN V14 - responsive structure and held triggers
-3. Wait for the Netlify production deployment. Open your EXISTING site URL
-   in Safari and refresh. The header must display PRO • V14.0. Open the
-   Home Screen app and refresh it too. Do not change or share passwords.
-4. Keep scanner ON. In Health > Test signal engine (sample), expect six
-   synthetic BUY/SELL passes. Check the latest scanner status and M15/H1/H4
-   timestamps. Tests are not evidence of live trading accuracy.
-5. Alerts > Check status, then test server and closed-app notification.
-   Existing access credentials, VAPID subscription and remembered login
-   are retained if valid. No new credentials or service required by V14.
-6. Export V14 research after several sessions to compare against V13.
-   Paper trade only while collecting results. WATCH is NOT an entry.
-   Historical entry/SL/TP remain in the main boxes, but fresh quote and
-   plan actions are disabled. Wait for the next distinct candidate.
+UPDATE THE EXISTING APP (same GitHub repository and Netlify site)
+1. Export research history first if you want a backup. V15 reuses the V14
+   server ledger and saved iPhone settings, and labels new observations V15.
+2. Extract the entire ZIP using Files on iPhone. Upload ALL files and
+   folders into the existing SNOWRAIN GitHub repository, preserving the
+   public/ and netlify/functions/ paths. Replace matching files. Do not
+   upload only the ZIP or only index.html to GitHub.
+   Commit message: SNOWRAIN V15 - expanded market sessions
+3. Wait for the Netlify production deploy. Open the existing site in Safari,
+   refresh, then open the Home Screen app and refresh. Header: PRO • V15.0.
+   No new password, API key or provider subscription is required by the code.
+4. Keep Scanner ON for foreground updates. The session status should show
+   Asia / pre-London or Outside peak London / New York when applicable.
+   A WAIT is normal if a setup fails actual technical checks.
+5. Health > Test signal engine (sample): expect six synthetic BUY/SELL passes.
+   Alerts > Check status. Verify a server test and closed-app notification.
+   Existing push subscription should remain if valid. If not, re-enable it.
+6. Test on demo before using a funded account. Historical entry, SL and TPs
+   are retained, but fresh quote and trade-plan actions are disabled on
+   WAIT/expiry. WATCH is not an entry.
 
-WHAT CHANGED
-- V13's entry window was 3 minutes for all frames. V14 accepts an original
-  confirmed closed M15/H1/H4 trigger for up to 12/25/45 minutes respectively,
-  only while the level and stop have held continuously, price is fresh and
-  within drift/extension bounds. No M1 or M5-originated trade patterns.
-- Local verified structure can support mixed H1/H4 bias. Both parent
-  timeframes opposing M15 remain a hold. Opposing context without a
-  confirmed reversal and supportive local structure remains a hold.
-- A major nearby barrier (H1/H4/daily or clustered M15 pivots) still blocks
-  TP1 if insufficient room. An isolated M15 pivot is a warning, not an
-  automatic veto. This is an experimental change: even a minor level can
-  reverse price. All targets are research projections, never guaranteed.
-- Keeps all V13 strategies: support/resistance, Fibonacci retracement,
-  previous-day high/low, HH/HL/LH/LL, BOS/CHoCH, AMD, liquidity sweep, FVG,
-  order block, trend/pullback and session/OTE OHLC proxies.
-- Same structural SL bounds and target reward floors: 0.8–3.2 ATR stop
-  (absolute stop floor $0.50/oz), TP1/2/3 at least 1R/1.5R/2R.
-  Mapped prices are held in paper outcomes and manual MT5 quote validation.
-  If market structure rules cannot be satisfied, no candidate is forced.
-- Same minute scan cadence, dedup, manual pause, risk calculator and push.
-  The report now correctly identifies itself as version 14.
+NEW IN V15
+- Asia, London, New York, overlap, and other active market windows are eligible.
+  London/NY are preferred context labels rather than a technical veto.
+- Daily rollover hold 17:00–18:00 New York time; weekly closure Fri 17:00 to
+  Sun 18:00 NY time. These modeled windows are not broker or holiday hours.
+- Foreground, scheduled background and V15 replay use the same market gate.
+- Trigger holding windows are 14 / 40 / 60 minutes for M15 / H1 / H4, only
+  when a confirmed original setup has held continuously and is not chased.
+- Normal candle-size and active-window checks are reported separately.
+- Preserves all V14 strategies, major level veto, structural stops, mapped
+  TP1/TP2/TP3 reward floors 1R / 1.5R / 2R, stale-data holds, 15-minute
+  same-side/same-timeframe cooldown, manual news pause and risk calculator.
+- Includes V14 alert-status fix, now linked to live V15 scanner.
+- No fabricated signals, no automated execution.
 
-SAFETY / LIMITS
-Twelve Data supplies reference closed candles, NOT executable MT5 quotes.
-Feed quota/delay, provider data accuracy, Netlify scheduling and push
-delivery remain external. No broker integration or execution. Manual news,
-spread, exposure, contract size and remaining account limits must be checked.
-No new paid service is introduced. Existing provider restrictions can apply.
-Never trade solely from app alerts. V14 code was tested offline; no live
-provider or live push verified. No proven win rate or daily signal quota.
+CREDIT / HOLIDAY NOTE
+Longer server scanning uses more Netlify and market-data credits. Existing
+SNOWRAIN_BACKGROUND_MINUTES=5 remains available to reduce provider checks
+(5-minute background cadence may miss short-lived setups). Scheduled
+invocations run more often even if skipped. On market holidays and unusual
+broker closures, the reference feed may be stale; do not assume a market is
+open from the calendar alone. Verify actual MT5 prices and holiday hours.
+Manual pause and disabling background alerts still work. Existing provider
+quota protections and backoff remain.
+
+TESTING
+131 automated offline tests passed, including synthetic overnight BUY/SELL,
+daily rollover/weekend, stale data, duplicate protection, mapped paper
+targets, and push mock. No actual market, broker, Netlify deployment or
+iPhone notification delivery verified. More opportunities do not prove
+higher accuracy or profitability. No live win rate is claimed.

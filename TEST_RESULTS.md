@@ -1,26 +1,11 @@
-# V14 validation
-
-Node v24.24.0 offline regression suite: **125 passed, 0 failed**.
-118 retained regression tests plus seven V14-specific tests.
-
-- Six synthetic mirrored BUY/SELL paths across the selected frames.
-- Mirrored six-minute held M15 breakouts: V13 waits, V14 qualifies;
-  missing parent history, stale reference and missing post-trigger minute
-  remain holds.
-- Trigger helper rejects drift, expiry, stale prices, gaps and
-  post-confirmation invalidation of either level or stop.
-- Mixed context with local support qualifies; both M15 parent frames
-  opposing and unsupported countertrend remain blocked.
-- Isolated M15 pivots are minor; clusters and H1 pivots remain major vetoes.
-  Manual quote checking respects this classification.
-- Absolute TP prices maintained in paper records; TP milestone tracking and
-  stop first on ambiguity preserved. Shared V14 scanner records a single
-  candidate and a single mocked push on repeat calls.
-- Legacy strategies, replay, provider aggregation, risk, login,
-  push status, UI historical retention and scanner regression tests pass.
-
-These are synthetic and mock integration checks, not a market backtest.
-The research export contained scan decisions but no underlying OHLC.
-No actual Netlify deployment, live provider, live push, broker fills,
-signal frequency, accuracy, profitability, or funded-account performance
-has been verified.
+# Offline validation
+- Node automated suite: 131 tests passed; 0 failed.
+- New synthetic tests qualify both BUY and SELL at 04:00 and 20:00 UTC
+  where V14 returned WAIT due to its session rule.
+- Confirmed all six selected-frame synthetic BUY/SELL paths still pass.
+- Tests cover DST-aware daily/weekly holds, wider valid-trigger age with
+  unchanged continuity/stop/drift/staleness gates, mapped targets and quote
+  checks, V14 history retention, cross-version dedup, manual pause, mock
+  push, schedule and frontend/backend consistency.
+- No live market connection, real broker quotes, remote deployment or iPhone
+  push receipt tested; no empirical win rate or profitability claim.

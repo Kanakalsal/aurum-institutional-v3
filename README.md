@@ -1,68 +1,57 @@
-# SNOWRAIN Pro V14 — responsive structure research
+# SNOWRAIN Pro V15 — expanded-session research
 
-See START_HERE.txt for upgrading the installed iPhone PWA and existing
-Netlify/GitHub project. The app remains a technical **demo research** tool,
-not an execution system.
+See START_HERE.txt for upgrade instructions. V15 is a technical demo
+research tool with no execution or live broker synchronisation.
 
-## Why V14
-The 23 December 2026 V13 export contained 361 scans, 2,280 repeated setup
-evaluations, two accepted watch notifications, zero qualified candidates and
-zero paper observations. The most frequent blockers were trigger freshness
-(2,131), higher-timeframe direction/context (1,669), and room to target
-(1,404). These counts overlap, and repeated evaluations are not independent
-trades. No OHLC history was included in that research export, so it cannot
-be replayed to prove that V14 would have found successful entries.
+## Changes from V14
+V14 used the London/New York windows as a hard entry veto, a foreground
+polling gate and a restricted background cron. V15 removes that preference
+as a veto at all three layers and in the new replay mode. Session labels
+remain visible. The research clock models Sunday 18:00–Friday 17:00 New
+York time, with a daily 17:00–18:00 rollover hold, using DST-aware local
+time. It cannot determine actual broker holiday closures or spreads.
 
-## V14 policy
-* M15/H1/H4 confirmed closed candles originate patterns. M1 is reference
-  freshness, post-trigger validation and forward tracking only.
-* Trigger validity: 12/25/45 min by frame (formerly 3 min universally).
-  Minute continuity, stop/level invalidation, maximum displacement
-  min(0.40 ATR, 0.32R), and anti-chase extension min(1.7 ATR, 1R) must pass;
-  reference itself must be at most 90 seconds old. No unfinished candles.
-* H4/H1 bias informs qualification; local trend/confirmed structure may
-  support mixed direction. Both higher frames against M15 block it.
-  When higher context is opposing (without an agreeing parent), require
-  an explicit reversal and matching local swing structure. Missing H4/H1/M15
-  history, conflicting simultaneous directions, exceptional candles and
-  outside London/New York preferred sessions remain holds.
-* Distinguish major barriers (daily, H4, H1, clustered M15 pivots within
-  0.20 M15 ATR) from isolated M15 pivots; major levels inside TP1 plus a
-  volatility buffer veto entry, minor levels are visible as caution.
-  This experimental rule does not mean minor pivots cannot reverse price.
-* Keep V13 setup detectors: S/R rejection/break/retest, Fibonacci ordered
-  impulse 38.2/50/61.8/78.6, prior UTC daily highs/lows,
-  BOS/CHoCH and HH/HL/LH/LL structure, AMD/ICT/SMC/OTE and session
-  pattern proxies, FVG, order block, pullbacks. OHLC does not measure
-  actual order flow or institutional positions.
-* Stops from setup zone/recent swing/ATR, minimum 0.8 ATR and $0.50/oz,
-  maximum 3.2 ATR. No stop tightening merely to fit an obstacle.
-  TP1/2/3 seek confirmed levels or Fibonacci extensions around floors
-  of 1R/1.5R/2R; otherwise explicitly identified risk projections.
-  Actual fixed targets are preserved for quote validation and paper tracking.
-* One distinct qualifying candidate per scan, stable IDs, 15-minute
-  per-timeframe/side cooldown, conflict hold. Separate candidates do not
-  imply permission to open multiple real trades.
-* Retains prior recorded plan on the main dashboard across WAIT/expiry,
-  app refresh/reload; shows historical labels and paper status if known.
-  No fabricated plan before first real candidate. Watch alerts have no
-  price/stop/target entry plan.
+Confirmed trigger validity expands from 12/25/45 minutes to 14/40/60 minutes
+for M15/H1/H4. Continuity, maximum drift, invalidation, extension, and price
+freshness are still mandatory. The 90-second reference age limit is unchanged.
+M1 only supplies fresh reference prices, held-trigger verification, and
+forward observation. M5 is not an entry strategy. Candle size and market
+window/time-to-enter are separate checks. No plan if insufficient time
+remains for a next-minute paper entry before rollover/closure.
 
-## Deployment / evaluation
-Existing provider-v13 and feed reconciliation are reused; no new API
-service. Full seed requests M15/H1/H4 and prior daily data when needed,
-incremental requests use M1; only complete observed aggregates rebuilt.
-Scheduled and foreground scans share V14's separate state in Netlify Blobs.
-Old V13 state is not deleted. Existing push settings, login and risk tools
-are retained. Optional replay includes V14 and V13 for comparison.
-Use exported actual OHLC history for replay; the research-only export does
-not contain candles. Paper observations model next-minute entries, costs,
-absolute TP3 exit, stop-first ambiguity, TP milestones, no overnight carry;
-overlapping observations are not portfolio performance.
+All V14 strategy detectors remain: support/resistance, prior daily
+high/low, Fibonacci 38.2/50/61.8/78.6, market structure/BOS/CHoCH, liquidity
+sweeps, AMD/ICT/SMC, session/OTE, FVG and order-block OHLC proxies. Mixed
+context requires compatible local structure; opposing parents, missing
+history, abnormal candles, conflicting candidates and stale data are holds.
+No claims of real order-book depth or institutional flow.
 
-Run npm test (Node 20+). Mocked-provider replay:
+SL remains based on structural invalidation and ATR (0.8–3.2 ATR, absolute
+floor $0.50/oz). Major structure before TP1 blocks entry. Targets map to
+levels or extensions above 1R/1.5R/2R floors, otherwise identified as risk
+projections. The original absolute targets are preserved in paper tracking
+and manual quote validation. No tightening of SL solely to fit a target.
+
+## Operation
+The existing Netlify Blobs state key is retained intentionally so V14
+history survives. V15 invalidates old cached same-minute evaluations and
+deduplicates V14/V15 setup IDs across the upgrade; new records carry mode
+and session. One plan per scan, 15-minute same-side/timeframe cooldown.
+Paper records may overlap; combined historical statistics are not a
+portfolio return or a demonstration that V15 improves performance.
+Optional replay includes V15 and all previous comparison modes.
+
+Provider v13 and existing data reconciliation, login, saved settings,
+push registration, quota protection and manual news/risk tools remain.
+Background scheduling includes UTC Sunday–Friday, but no provider requests
+during modeled closure/rollover. More active hours increase costs and the
+cron invocation count; existing SNOWRAIN_BACKGROUND_MINUTES=5 can reduce
+requests, at the cost of lower temporal coverage. Verify quotas/settings.
+
+Run npm test (Node 20+). Mocked-provider OHLC replay:
 node tools/replay-export.mjs OHLC_EXPORT.json START_ISO END_ISO [delay seconds]
 
-No profitability, win-rate, number-of-signals or prop-firm compliance claim.
-Live data, live notifications, deployed functions and broker fills have
-not been independently tested. Review demo results before funded use.
+Real-time execution, live feed quality and iPhone push delivery are not
+verified by offline tests. Demo evaluation is essential. Calendar is not a
+broker holiday schedule. No win rate, guaranteed signals, returns, or
+prop-firm compliance claims.
